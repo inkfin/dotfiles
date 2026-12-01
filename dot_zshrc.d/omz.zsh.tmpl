@@ -7,6 +7,13 @@
 
 export ZSH="${ZSH:-$HOME/.oh-my-zsh}"
 export DISABLE_AUTO_UPDATE="true"
+export ZSH_DISABLE_COMPFIX="true"
+typeset -gU fpath
+if [[ -n "${HOMEBREW_PREFIX:-}" && -d "$HOMEBREW_PREFIX/share/zsh/site-functions" ]]; then
+    fpath=("$HOMEBREW_PREFIX/share/zsh/site-functions" ${fpath:#$HOMEBREW_PREFIX/share/zsh/site-functions})
+elif [[ -d /home/linuxbrew/.linuxbrew/share/zsh/site-functions ]]; then
+    fpath=(/home/linuxbrew/.linuxbrew/share/zsh/site-functions ${fpath:#/home/linuxbrew/.linuxbrew/share/zsh/site-functions})
+fi
 plugins=(git tmux docker colored-man-pages zsh-autosuggestions zsh-syntax-highlighting extract cp git-open safe-paste command-not-found zsh_codex rust)
 
 # Run `omz-update` manually when you want to update OMZ and custom plugins.
