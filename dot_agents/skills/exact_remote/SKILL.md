@@ -1,36 +1,57 @@
 ---
 name: remote
 description: >-
-  Work on remote machines using available MCP tools or SSH: inspect and edit
-  files, run scripts and builds, collect logs, and transfer files. Use when the
-  user asks to operate on another host, including win-workstation from devcloud.
-  Do not use for herdr --remote TUI attach.
+  Work on remote machines over SSH/SCP: inspect and edit files, configure
+  Windows environments, run scripts and headless builds, collect logs, transfer
+  files, and joint-debug (联调) Windows game clients (Unity, UE, 客户端,
+  StartClient, editor, GPU, player logs) from Linux/devcloud. Use when the user
+  asks to operate on another host, including win-workstation and win-build. Do
+  the work yourself via SSH or Windows cursor-agent; never paste commands for
+  the user to run. Do not use for herdr --remote TUI attach.
 ---
 
 # Remote
 
-Choose tools for the target host; SSH is not required when a suitable remote
-MCP is callable. Local file and shell tools still operate on this machine:
-they do not become remote tools just because an MCP is configured.
+Local file and shell tools only operate on this machine. Use SSH/SCP directly
+for Windows hosts, or the local `remote` CLI (`~/.local/scripts/remote`) for
+Unix hosts with `bash`. Do the work yourself — do not hand the user commands
+to copy and run.
 
-- **Windows workstation:** prefer the `windows` MCP for file development,
-  searches, scripts, and command-line builds. Use native SSH/SFTP as a fallback
-  or for file transfers between machines.
-- **Other hosts:** use a suitable MCP if available; otherwise use the local
-  `remote` CLI (`~/.local/scripts/remote`) for hosts with `bash`.
-- **Windows client/editor/GPU work:** also read `windows-joint-debug` when that
-  skill is available.
+- **Windows headless builds:** prefer `win-build-builder` (older dedicated
+  build machine) to avoid consuming `win-workstation` resources.
+- **Windows workstation tasks / client joint-debug / env setup:** use
+  `win-workstation-builder` by default, or `win-workstation-admin` when admin
+  privileges, system configuration, `finkzhang`'s profile, or `cursor-agent`
+  are needed.
+- **Linux / Unix hosts:** use `~/.local/scripts/remote` (or plain `ssh`/`scp`).
 
-Confirm an MCP's target before operating on it. A config entry alone does not
-make its tools available in the current session. Discover tools when supported;
-if they are unavailable, use the appropriate SSH fallback.
+## Machine-local inventory (untracked)
+
+Host-specific and project-specific facts (project roots, engine types, active
+branches, tool paths, machine quirks) live in:
+
+```
+~/.local/share/remote/hosts.md
+```
+
+This file is **machine-local and not tracked in dotfiles**:
+- **Read it first** when starting work on a remote host so you don't guess
+  project paths, engines, or branches.
+- **Update it anytime** you discover or change a project path, branch layout,
+  installed tool, or host quirk (create the file if missing).
+- Keep company/project paths, internal IPs, and machine-specific notes in
+  `~/.local/share/remote/hosts.md` — never put them in this skill file.
 
 ## When to use
 
-- Inspect or operate on another machine (logs, services, disk, processes).
+- Inspect, configure, or operate on another machine (env setup, registry,
+  services, logs, disk, processes).
+- Run headless builds, tests, or scripts on `win-build` or `win-workstation`.
+- Joint-debug (联调) a Windows game client (Unity, UE, editor, GPU, player
+  logs) alongside a Linux/devcloud server or inference stack.
 - Fetch or drop a file without opening an interactive SSH shell.
-- A dispatched coding agent needs remote evidence but should write its report
-  on **this** machine.
+- Dispatch a remote coding subagent (`cursor-agent` on Windows) or gather
+  remote evidence into a report on **this** machine.
 
 Do **not** use this skill for:
 
@@ -38,56 +59,108 @@ Do **not** use this skill for:
   (Windows: `wsl herdr --remote <host>`; native `herdr.exe` rejects remote mode).
   `herdr --remote` is attach-only and must not be used for automation.
 
-## Windows MCP
+## Windows hosts (SSH)
 
-The machine-local MCP named `windows` connects devcloud to `win-workstation`.
-Client tool names may have a server prefix; use the actual exposed schemas.
-Start with `get_config` to check `systemInfo`, the shell, and allowed directories.
-Use `start_process` with `hostname` if the target identity is unclear.
+Two Windows machines are configured in `~/.ssh/config`, each with two native
+Windows identities:
 
-| Task | Tools |
-|---|---|
-| Inspect files | `list_directory`, `read_file`, `read_multiple_files`, `get_file_info` |
-| Edit files | `write_file`, `edit_block`, `create_directory`, `move_file` |
-| Search | `start_search`, `get_more_search_results`, `stop_search` |
-| Run scripts/builds | `start_process`, `read_process_output` |
-| Process interaction | `interact_with_process`, `list_sessions`, `force_terminate` |
+| SSH alias | Host | User / Port | Privilege | Use for |
+|---|---|---|---|---|
+| `win-build-builder` | `FINKZHANG-BUILDPC` | `builder` / `36001` | Standard user | **Default for headless builds / compilation** |
+| `win-build-admin` | `FINKZHANG-BUILDPC` | `finkzhang` / `36000` | Admin (`finkzhang` profile) | Admin ops, env config, or `finkzhang`-owned paths on `win-build` |
+| `win-workstation-builder` | `finkzhang-workstation` | `builder` / `36001` | Standard user | **Default for routine workstation commands** |
+| `win-workstation-admin` | `finkzhang-workstation` | `finkzhang` / `36000` | Admin (`finkzhang` profile) | Admin ops, env config, `finkzhang`-owned paths, or `cursor-agent` |
 
-Use absolute Windows paths, such as `D:\Code\project`; in JSON they become
-`"D:\\Code\\project"`. Select the user-named project rather than assuming a game
-or engine root. `start_process` has no `cwd` argument: set the working directory
-inside the command. The installed default shell is non-interactive PowerShell 7.
+Rules for picking a target:
 
-```json
-{
-  "command": "Set-Location 'D:\\Code\\project' -ErrorAction Stop; python .\\scripts\\check.py; exit $LASTEXITCODE",
-  "timeout_ms": 1000
-}
+1. **Offload headless builds to `win-build-*`** unless the task specifically
+   requires files, GPU, or state that only live on `win-workstation`.
+2. **Start with `*-builder`** (least privilege). Switch to `*-admin` when an
+   operation needs administrator privileges, Windows environment/system config,
+   access to `finkzhang`'s user profile/files, or `cursor-agent`.
+3. **Do not use `win-workstation-wsl` or `win-build-wsl`** for now (known
+   issues).
+
+### Running commands and transferring files
+
+Do **not** use `remote run` or stdout-mode `remote get` on native Windows: both
+assume remote `bash`/`cat`. OpenSSH on both Windows hosts defaults to
+PowerShell 7 (`pwsh.exe`). Use native `ssh -T` directly with PowerShell
+commands, and `scp`/`sftp` for file transfers:
+
+```bash
+# Quick identity / connectivity check
+ssh -T -o BatchMode=yes -o ConnectTimeout=10 win-build-builder 'whoami; hostname'
+
+# Run a PowerShell 7 command with explicit working directory and exit code
+ssh -T -o BatchMode=yes win-build-builder \
+  "Set-Location 'D:\Code\project' -ErrorAction Stop; python .\scripts\check.py; exit \$LASTEXITCODE"
+
+# Transfer files with scp
+scp -o BatchMode=yes win-workstation-builder:C:/path/to/log.txt /tmp/log.txt
+scp -o BatchMode=yes ./patch.diff win-build-builder:C:/Temp/patch.diff
 ```
 
-A process call can return before completion. Keep its PID and poll
-`read_process_output` until completion and exit status; one output chunk is
-not proof of completion. Save long build logs on Windows. Sessions are held
-by the MCP server and are not guaranteed to survive a disconnect or client
-restart. After uncertain completion, inspect processes, logs, and artifacts
-before retrying a build or another mutating operation.
+Operational notes for Windows SSH:
 
-Commands run with the SSH user's Windows permissions in Session 0, not the
-interactive desktop session. GUI launch, screenshots, and input require a
-desktop-session runner; MCP process execution alone does not provide that.
-Directory allowlists are guardrails, not a sandbox for shell commands.
+- Use absolute Windows paths (e.g. `D:\Code\project`) and check
+  `~/.local/share/remote/hosts.md` or list directories rather than guessing.
+- Commands run in Session 0 (headless), not the interactive desktop session.
+  GUI launch, screenshots, and desktop input require a desktop-session runner
+  and are not available over plain SSH.
+- For long-running builds, redirect output to a log file on the Windows host.
+  After a disconnect or uncertain completion, inspect running processes, logs,
+  and artifacts before retrying a build or mutating operation.
+- Long-running GUI/client processes: start them and return; do not block the
+  conversation forever unless the user asked to wait.
 
-Connection settings are machine-local. The devcloud clients share
-`~/.local/scripts/windows-agent-mcp`; the Windows launcher is
-`~/.config/windows-agent/start-mcp.cmd`, with settings in
-`~/.claude-server-commander/config.json` and maintenance notes in
-`~/.config/windows-agent/README.md`. Do not install or reconfigure an MCP merely
-to perform an unrelated remote task.
+## Joint-debug (联调) & Windows `cursor-agent`
 
-## SSH Fallback
+When joint-debugging a client/server setup across Linux and Windows:
 
-The `remote` CLI wraps SSH/SCP with BatchMode, ControlMaster reuse, and safe
-quoting. Host names are OpenSSH targets; prefer aliases from `~/.ssh/config`.
+| This Linux box | Windows (`win-workstation-*`) |
+|---|---|
+| Server, inference, tools that run here | Game client, editor, GPU, cooked/player build |
+| Orchestrate SSH / Windows `cursor-agent` | Execute in the client tree |
+
+- Do **not** spawn a Linux subagent against Windows paths — those files are not
+  on this disk.
+- Use direct SSH for file inspection, quick edits, log collection, scripts, and
+  builds.
+- Spawn **`cursor-agent` on Windows** as a remote subagent when the job needs a
+  coding agent inside the Windows client tree (hunting a crash, multi-file
+  client edits, scanning a Unity/UE project).
+
+`cursor-agent` is installed under `finkzhang`'s user profile, so invoke it via
+`win-workstation-admin`. Make the prompt self-contained: Goal, Location
+(Windows path), Constraints, and what to write back. Pass through any
+user-named model; otherwise pick by difficulty:
+
+| Job | `--model` |
+|---|---|
+| Mechanical: logs, one file, known repro | `composer-2.5-fast` |
+| Hard: multi-file, crash/shader, architecture | `cursor-grok-4.6-high` |
+
+Unsure and it will edit → `cursor-grok-4.6-high`. Read-only →
+`composer-2.5-fast` + `--mode plan` (and state read-only in the prompt).
+
+```bash
+ssh -T -o BatchMode=yes win-workstation-admin \
+  "Set-Location '<client>'; cursor-agent -p --trust --yolo --approve-mcps --workspace '<client>' --model composer-2.5-fast --output-format text '…self-contained prompt…'"
+```
+
+- `-p` (`--print`) makes it return over SSH. `--trust --yolo --approve-mcps`
+  prevents it from blocking on an unclickable Windows permission UI.
+- If the prompt is large, `scp` a brief onto Windows and tell `cursor-agent` to
+  read that path. Capture stdout locally and summarize for the user.
+- If `cursor-agent` stalls on an approval dialog, bring the question to the
+  user; do not guess.
+
+## Unix hosts (`remote` CLI)
+
+The `remote` CLI (`~/.local/scripts/remote`) wraps SSH/SCP with `BatchMode=yes`,
+ControlMaster reuse, and safe quoting for Unix hosts with `bash`. Host names
+are OpenSSH targets; prefer aliases from `~/.ssh/config`.
 
 ```bash
 remote run <host> -- <cmd...>
@@ -100,24 +173,15 @@ remote put <host> <local-path> <remote-path>
 Examples:
 
 ```bash
-remote run workbox -- journalctl -u myapp -n 200 --no-pager
-remote run workbox --cwd /srv/app -- ls -lt
-remote get workbox /var/log/app/error.log
-remote get workbox ~/notes.md -o /tmp/notes.md
-remote put workbox ./fix.sh /tmp/fix.sh
+remote run build-machine -- journalctl -u myapp -n 200 --no-pager
+remote run build-machine --cwd /srv/app -- ls -lt
+remote get build-machine /var/log/app/error.log
+remote get build-machine ~/notes.md -o /tmp/notes.md
+remote put build-machine ./fix.sh /tmp/fix.sh
 ```
 
 `run` executes under remote `bash -lc` so login `PATH` matches an interactive
-SSH session. Exit codes propagate from the remote command. Do not use
-`remote run` or stdout-mode `remote get` on native Windows: both assume Unix
-commands. Windows OpenSSH on `win-workstation` defaults to `cmd.exe`; use
-native SSH with explicit PowerShell, and SCP/SFTP for transfers.
-
-```bash
-ssh -T -o BatchMode=yes -o ConnectTimeout=10 win-workstation hostname
-ssh -T -o BatchMode=yes win-workstation powershell -NoProfile -NonInteractive -Command "Get-ChildItem 'D:\Code'"
-scp -o BatchMode=yes win-workstation:C:/path/to/log.txt /tmp/log.txt
-```
+SSH session, and exit codes propagate from the remote command.
 
 ## Auth and failure modes
 
@@ -125,18 +189,24 @@ scp -o BatchMode=yes win-workstation:C:/path/to/log.txt /tmp/log.txt
   key is needed, load it into `ssh-agent` first (`ssh-add`); do not expect a
   password prompt.
 - If `ssh <host>` itself fails, fix plain SSH before debugging `remote`.
-- Long-running `run` commands rely on SSH keepalives and ControlMaster under
+- Long-running `remote` commands rely on SSH keepalives and ControlMaster under
   `~/.cache/remote-ssh`.
+
+| Symptom | Meaning |
+|---|---|
+| `Connection timed out` | Host asleep / VPN / ACL / `sshd` down |
+| `Permission denied` | Key missing from remote `authorized_keys` |
+| `cursor-agent` not logged in | User must run `cursor-agent login` once on Windows |
 
 ## Reporting
 
-Capture MCP results, command output, or fetched files into the requested
-deliverable (the report path named in the dispatch prompt, if any). Prefer
-summarizing on this machine; remote paths are not local paths. Fetch artifacts when the deliverable requires local files.
+Capture command output or fetched files into the requested deliverable (the
+report path named in the dispatch prompt, if any). Prefer summarizing on this
+machine; remote paths are not local paths. Fetch artifacts when the deliverable
+requires local files.
 
 ## Prompting a sub-agent
 
-If you dispatch another agent, name the target MCP server or SSH alias, the
-remote paths, the investigation goal, constraints (e.g. read-only), and where to
-write the report on **this** host. For MCP work, confirm the subagent can access
-those tools rather than assuming inheritance.
+If you dispatch another agent, name the exact SSH alias (e.g.
+`win-build-builder` vs `win-workstation-admin`), the remote paths, the goal,
+constraints (e.g. read-only), and where to write the report on **this** host.
