@@ -161,16 +161,19 @@ def format_reset_time(resets_at, fallback):
     return dt.strftime("%m/%d %H:%M")
 
 
-def quota_nodes(window, time_label):
+def row_node(children, gap=1, wrap="nowrap"):
+    return {"type": "row", "props": {"gap": gap, "wrap": wrap}, "children": children}
+
+
+def quota_node(window, time_label):
     rem = remaining_percent(window)
     if rem is None:
         return None
     color = C_CRIT if rem <= 15 else C_WARN if rem <= 40 else C_OK
-    return [
+    return row_node([
         text_node(f"{rem}%", color, bold=True),
-        text_node(" ↻", C_ICON),
-        text_node(time_label, C_MUTED),
-    ]
+        row_node([text_node("↻", C_ICON), text_node(time_label, C_MUTED)], gap=0),
+    ], gap=1)
 
 
 def model_rates(model_hint):
@@ -233,74 +236,74 @@ def render(state):
 
     sections = []
 
-    # 1. Model + reasoning effort (Codex harness badge ⬡)
+    # 1. Model + reasoning effort (Codex harness badge ◎)
     name = model.get("display_name") or model.get("id") or "Codex"
-    model_nodes = [
-        text_node("⬡ ", C_MODEL),
-        text_node(short(name, 24), C_MODEL, bold=True),
-    ]
+    model_name = [text_node(short(name, 24), C_MODEL, bold=True)]
     effort = model.get("reasoning_level")
     if effort:
-        model_nodes.append(text_node("/" + EFFORTS.get(effort, effort), C_EFFORT))
-    sections.append(model_nodes)
+        model_name.append(text_node("/" + EFFORTS.get(effort, effort), C_EFFORT))
+    sections.append(row_node([text_node("◎", C_MODEL), row_node(model_name, gap=0)], gap=1))
 
     # 2. Folder + git branch
     if cwd:
         loc_nodes = [text_node(folder_label(cwd), C_FOLDER)]
         branch = git_branch(cwd)
         if branch:
-            loc_nodes.append(text_node(" @" + short(branch, 18), C_BRANCH))
-        sections.append(loc_nodes)
+            loc_nodes.append(text_node("@" + short(branch, 18), C_BRANCH))
+        sections.append(row_node(loc_nodes, gap=1))
 
     # 3. Context used + total tokens + session cost
-    ctx_nodes = []
+    usage_items = []
     pct = context.get("used_percentage")
     if number(pct):
         ctx_color = C_CRIT if pct >= 80 else C_WARN if pct >= 50 else C_OK
-        ctx_nodes.append(text_node("Ctx ", C_MUTED))
-        ctx_nodes.append(text_node(f"{pct:.0f}%", ctx_color, bold=True))
+        usage_items.append(row_node([
+            text_node("Ctx", C_MUTED),
+            text_node(f"{pct:.0f}%", ctx_color, bold=True),
+        ], gap=1))
     inp = total.get("total_input_tokens")
     out = total.get("output_tokens")
     token_count = (inp or 0) + (out or 0) if (number(inp) or number(out)) else context.get("used_tokens")
     if number(token_count) and token_count > 0:
-        if ctx_nodes:
-            ctx_nodes.append(text_node(" · ", C_SEP))
-        ctx_nodes.append(text_node(format_tokens(token_count), C_MUTED))
+        usage_items.append(text_node(format_tokens(token_count), C_MUTED))
     model_hint = f"{model.get('id') or ''} {model.get('display_name') or ''}"
     usd, estimated = session_cost(usage, model_hint)
     if usd is not None:
-        if ctx_nodes:
-            ctx_nodes.append(text_node(" · ", C_SEP))
-        ctx_nodes.append(cost_node(usd, estimated))
-    if ctx_nodes:
-        sections.append(ctx_nodes)
+        usage_items.append(cost_node(usd, estimated))
+    if usage_items:
+        joined = []
+        for idx, item in enumerate(usage_items):
+            if idx:
+                joined.append(text_node("·", C_SEP))
+            joined.append(item)
+        sections.append(row_node(joined, gap=1))
 
     # 4. Rate limits (5h countdown · 7d actual reset time)
     rate_limits = account.get("rate_limits")
-    quota_groups = []
+    quota_items = []
     win_5h = find_rate_limit_window(rate_limits, FIVE_HOUR_MINS, "primary_limit")
     if win_5h:
-        nodes = quota_nodes(win_5h, format_countdown(win_5h.get("resets_at"), "5h"))
-        if nodes:
-            quota_groups.append(nodes)
+        node = quota_node(win_5h, format_countdown(win_5h.get("resets_at"), "5h"))
+        if node:
+            quota_items.append(node)
     win_7d = find_rate_limit_window(rate_limits, WEEK_MINS, "secondary_limit")
     if win_7d:
-        nodes = quota_nodes(win_7d, format_reset_time(win_7d.get("resets_at"), "7d"))
-        if nodes:
-            quota_groups.append(nodes)
-    if quota_groups:
-        combined = []
-        for idx, group in enumerate(quota_groups):
+        node = quota_node(win_7d, format_reset_time(win_7d.get("resets_at"), "7d"))
+        if node:
+            quota_items.append(node)
+    if quota_items:
+        joined = []
+        for idx, item in enumerate(quota_items):
             if idx:
-                combined.append(text_node(" · ", C_SEP))
-            combined.extend(group)
-        sections.append(combined)
+                joined.append(text_node("·", C_SEP))
+            joined.append(item)
+        sections.append(row_node(joined, gap=1))
 
     # 5. Run state
     agent_state = (thread.get("agent") or {}).get("state")
     if agent_state:
         state_color = C_WARN if agent_state in ("working", "thinking") else C_MODEL if agent_state == "waiting" else C_MUTED
-        sections.append([text_node(agent_state, state_color)])
+        sections.append(text_node(agent_state, state_color))
 
     if not sections:
         return None
@@ -308,10 +311,10 @@ def render(state):
     children = []
     for idx, sec in enumerate(sections):
         if idx:
-            children.append(text_node(" │ ", C_SEP))
-        children.extend(sec)
+            children.append(text_node("│", C_SEP))
+        children.append(sec)
 
-    return {"type": "row", "props": {"gap": 0, "wrap": "wrap"}, "children": children}
+    return row_node(children, gap=1, wrap="wrap")
 
 
 def respond(method, params):

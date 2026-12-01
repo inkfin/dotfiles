@@ -309,7 +309,7 @@ def render(data):
     # 4. Codex quota only (5h countdown · 7d actual reset time)
     codex_items = read_codex_quota()
     if codex_items:
-        parts.append(f"{fg(C_CODEX, '⬡')} {dot.join(codex_items)}")
+        parts.append(f"{fg(C_CODEX, '◎')} {dot.join(codex_items)}")
 
     sep = f" {fg(C_SEP, '│')} "
     return sep.join(parts)
