@@ -105,6 +105,48 @@ def format_bucket(bucket, fallback):
     return remaining, rendered
 
 
+def model_rates(model_hint):
+    """Return (input, output) USD per 1M tokens."""
+    h = (model_hint or "").lower()
+    if "opus" in h:
+        return (5.0, 25.0)
+    if "sonnet" in h:
+        return (3.0, 15.0)
+    if "haiku" in h:
+        return (1.0, 5.0)
+    if "flash" in h or "lite" in h:
+        return (0.30, 2.50)
+    if "gemini" in h:
+        return (2.0, 12.0)
+    if "mini" in h or "nano" in h:
+        return (0.40, 1.60)
+    if "gpt" in h or "codex" in h:
+        return (2.50, 15.0)
+    return (2.0, 12.0)
+
+
+def session_cost(data, model_hint):
+    """Return (usd, estimated) or (None, False)."""
+    exact = (data.get("cost") or {}).get("total_cost_usd")
+    if number(exact) and exact > 0:
+        return float(exact), False
+    ctx_win = data.get("context_window") or {}
+    in_tok = ctx_win.get("total_input_tokens")
+    out_tok = ctx_win.get("total_output_tokens")
+    if (number(in_tok) and in_tok > 0) or (number(out_tok) and out_tok > 0):
+        in_rate, out_rate = model_rates(model_hint)
+        usd = ((in_tok or 0) * in_rate + (out_tok or 0) * out_rate) / 1_000_000
+        return usd, True
+    return None, False
+
+
+def format_cost(usd, estimated):
+    prefix = "~$" if estimated else "$"
+    text = f"{prefix}{usd:.3f}" if 0 < usd < 0.01 else f"{prefix}{usd:.2f}"
+    color = C_CRIT if usd >= 10.0 else C_WARN if usd >= 2.0 else C_MUTED
+    return fg(color, text, bold=usd >= 2.0)
+
+
 def render(data):
     model = data.get("model") or {}
     name = model.get("display_name") or model.get("id") or "AGY"
@@ -113,7 +155,7 @@ def render(data):
         name = name[:-(len(effort) + 3)]
     efforts = {"low": "lo", "medium": "med", "high": "hi", "xhigh": "xhi", "max": "max"}
 
-    parts = [fg(C_MODEL, short(name, 24), bold=True)]
+    parts = [f"{fg(C_MODEL, '✦')} {fg(C_MODEL, short(name, 24), bold=True)}"]
     if effort in efforts:
         parts[-1] += fg(C_EFFORT, "/" + efforts[effort])
 
@@ -125,13 +167,21 @@ def render(data):
             loc += " " + fg(C_BRANCH, "@" + short(branch, 18))
     parts.append(loc)
 
+    dot = f" {fg(C_SEP, '·')} "
+    model_hint = f"{model.get('id') or ''} {model.get('display_name') or ''}".lower()
+
+    usage_items = []
     ctx = (data.get("context_window") or {}).get("used_percentage")
     if number(ctx):
         ctx_color = C_CRIT if ctx >= 80 else C_WARN if ctx >= 50 else C_OK
-        parts.append(f"{fg(C_MUTED, 'Ctx')} {fg(ctx_color, f'{ctx:.0f}%', bold=True)}")
+        usage_items.append(f"{fg(C_MUTED, 'Ctx')} {fg(ctx_color, f'{ctx:.0f}%', bold=True)}")
+    usd, estimated = session_cost(data, model_hint)
+    if usd is not None:
+        usage_items.append(format_cost(usd, estimated))
+    if usage_items:
+        parts.append(dot.join(usage_items))
 
     quotas = data.get("quota") or {}
-    model_hint = f"{model.get('id') or ''} {model.get('display_name') or ''}".lower()
     is_gemini = "gemini" in model_hint
     groups = (
         ("Gem", (("gemini-5h", "5h"), ("gemini-weekly", "7d"))),
@@ -139,7 +189,6 @@ def render(data):
     )
     active_group, other_group = groups if is_gemini else (groups[1], groups[0])
 
-    dot = f" {fg(C_SEP, '·')} "
     active_items = []
     for key, fallback in active_group[1]:
         _, item = format_bucket(quotas.get(key) or {}, fallback)

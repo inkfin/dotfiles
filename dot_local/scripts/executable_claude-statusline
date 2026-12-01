@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""Render Claude Code's status line in Tokyo Night style with Codex quota & session cost."""
+
+from datetime import datetime, timezone
+import json
+import math
+import os
+from pathlib import Path
+from runpy import run_path
+import subprocess
+import sys
+import time
+
+RESET = "\x1b[0m"
+BOLD = "\x1b[1m"
+
+# Tokyo Night 256-color palette + Claude terracotta harness accent
+C_MODEL = 209     # warm terracotta/coral-orange (Claude accent)
+C_EFFORT = 215    # soft peach/amber
+C_CODEX = 79      # emerald teal (Codex accent for quota)
+C_FOLDER = 111    # tokyo night blue
+C_BRANCH = 176    # soft orchid/magenta
+C_SEP = 239       # subtle dark divider
+C_MUTED = 245     # secondary label / time / cost
+C_ICON = 242      # subtle icon
+C_OK = 114        # mint green
+C_WARN = 221      # warm yellow
+C_CRIT = 203      # coral red
+
+EFFORTS = {"low": "lo", "medium": "med", "high": "hi", "xhigh": "xhi", "max": "max"}
+MAX_STALE_SECONDS = 1800
+
+
+def fg(code, text, bold=False):
+    prefix = f"{BOLD}\x1b[38;5;{code}m" if bold else f"\x1b[38;5;{code}m"
+    return f"{prefix}{text}{RESET}"
+
+
+def short(text, limit):
+    text = "".join(char for char in text if char.isprintable())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def get_in(obj, *keys):
+    for key in keys:
+        obj = obj.get(key) if isinstance(obj, dict) else None
+    return obj
+
+
+def folder_label(cwd):
+    folder = Path(os.path.normpath(cwd))
+    home = Path.home()
+    if folder == home:
+        return "~"
+    if not folder.name:
+        return str(folder)
+    parent = folder.parent
+    prefix = "~/" if parent == home else short(parent.name, 16) + "/" if parent.name else parent.anchor
+    return prefix + short(folder.name, 16)
+
+
+def git_branch(cwd):
+    for args in (("symbolic-ref", "--short", "-q", "HEAD"), ("rev-parse", "--short", "HEAD")):
+        try:
+            result = subprocess.run(
+                ["git", "--no-optional-locks", "-C", cwd, *args],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=0.5,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip()
+    return ""
+
+
+def parse_timestamp(value):
+    if number(value) and value > 0:
+        return float(value)
+    if isinstance(value, str) and value:
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def format_countdown(ts, fallback):
+    if ts is None:
+        return fallback
+    seconds = int(ts - time.time())
+    if seconds <= 0:
+        return fallback
+    if seconds >= 86400:
+        days, rem = divmod(seconds, 86400)
+        hours = rem // 3600
+        return f"{days}d{hours}h" if hours else f"{days}d"
+    if seconds >= 3600:
+        hours, rem = divmod(seconds, 3600)
+        mins = rem // 60
+        return f"{hours}h{mins}m" if mins else f"{hours}h"
+    return f"{max(1, seconds // 60)}m"
+
+
+def format_reset_time(ts, fallback):
+    if ts is None:
+        return fallback
+    try:
+        dt = datetime.fromtimestamp(ts, tz=timezone.utc).astimezone()
+    except (OSError, OverflowError, ValueError):
+        return fallback
+    return dt.strftime("%m/%d %H:%M")
+
+
+def format_quota(remaining_pct, time_label):
+    color = C_CRIT if remaining_pct <= 15 else C_WARN if remaining_pct <= 40 else C_OK
+    return f"{fg(color, f'{remaining_pct:.0f}%', bold=True)} {fg(C_ICON, '↻')}{fg(C_MUTED, time_label)}"
+
+
+def model_rates(model_hint):
+    """Return (input, cache_read, cache_write, output) USD per 1M tokens."""
+    h = (model_hint or "").lower()
+    if "opus" in h:
+        return (5.0, 0.50, 6.25, 25.0)
+    if "sonnet" in h:
+        return (3.0, 0.30, 3.75, 15.0)
+    if "haiku" in h:
+        return (1.0, 0.10, 1.25, 5.0)
+    if "flash" in h or "lite" in h:
+        return (0.30, 0.03, 0.30, 2.50)
+    if "gemini" in h:
+        return (2.0, 0.20, 2.0, 12.0)
+    if "mini" in h or "nano" in h:
+        return (0.40, 0.04, 0.40, 1.60)
+    if "gpt" in h or "codex" in h:
+        return (2.50, 0.25, 2.50, 15.0)
+    return (3.0, 0.30, 3.75, 15.0)
+
+
+def session_cost(data, model_hint):
+    """Return (usd, estimated) or (None, False)."""
+    exact = get_in(data, "cost", "total_cost_usd")
+    if number(exact) and exact > 0:
+        return float(exact), False
+
+    ctx_win = data.get("context_window") or {}
+    in_tok = ctx_win.get("total_input_tokens")
+    out_tok = ctx_win.get("total_output_tokens")
+    in_rate, cr_rate, cw_rate, out_rate = model_rates(model_hint)
+    if (number(in_tok) and in_tok > 0) or (number(out_tok) and out_tok > 0):
+        usd = ((in_tok or 0) * in_rate + (out_tok or 0) * out_rate) / 1_000_000
+        return usd, True
+
+    usage = ctx_win.get("current_usage")
+    if isinstance(usage, dict):
+        inp = usage.get("input_tokens") or 0
+        cr = usage.get("cache_read_input_tokens") or 0
+        cw = usage.get("cache_creation_input_tokens") or 0
+        out = usage.get("output_tokens") or 0
+        if inp + cr + cw + out > 0:
+            usd = (inp * in_rate + cr * cr_rate + cw * cw_rate + out * out_rate) / 1_000_000
+            return usd, True
+
+    if number(exact) and exact == 0:
+        return 0.0, False
+    return None, False
+
+
+def format_cost(usd, estimated):
+    prefix = "~$" if estimated else "$"
+    text = f"{prefix}{usd:.3f}" if 0 < usd < 0.01 else f"{prefix}{usd:.2f}"
+    color = C_CRIT if usd >= 10.0 else C_WARN if usd >= 2.0 else C_MUTED
+    return fg(color, text, bold=usd >= 2.0)
+
+
+def compact_window_size(data, cwd, window_size):
+    limits = []
+    model_id = get_in(data, "model", "id") or ""
+    home = Path.home()
+    config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude")
+    project_dir = Path(get_in(data, "workspace", "project_dir") or cwd)
+    paths = [
+        config_dir / "settings.json",
+        project_dir / ".claude/settings.json",
+        project_dir / ".claude/settings.local.json",
+    ]
+    for path in dict.fromkeys(paths):
+        try:
+            cfg = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        value = (cfg.get("modelSettings", {}).get(model_id) or {}).get(
+            "autoCompactWindow", cfg.get("autoCompactWindow")
+        )
+        if number(value) and value > 0:
+            limits.append(value)
+
+    override = os.environ.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "").strip().lower()
+    if override:
+        try:
+            mult = {"k": 1_000, "m": 1_000_000}.get(override[-1])
+            limit = float(override[:-1]) * mult if mult else float(override)
+            if limit > 0:
+                return min(window_size, limit) if window_size else limit
+        except (ValueError, KeyError):
+            pass
+
+    if window_size and limits:
+        return min([window_size] + limits)
+    return min(limits) if limits else None
+
+
+def read_codex_quota():
+    helper = Path.home() / ".local/scripts/codex-weekly-quota"
+    try:
+        if helper.exists():
+            run_path(str(helper))["status"]()
+    except (OSError, ImportError, ValueError, KeyError, TypeError):
+        pass
+
+    cache_path = (
+        Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+        / "codex-weekly-quota"
+        / "quota.json"
+    )
+    try:
+        cache = json.loads(cache_path.read_text())
+    except (OSError, ValueError):
+        return None
+    now = time.time()
+    updated_at = cache.get("updated_at", 0)
+    if now - updated_at >= MAX_STALE_SECONDS:
+        return None
+
+    items = []
+    rem_5h = cache.get("five_hour_remaining")
+    ts_5h = parse_timestamp(cache.get("five_hour_resets_at"))
+    if number(rem_5h) and ts_5h and now < ts_5h:
+        items.append(format_quota(int(rem_5h), format_countdown(ts_5h, "5h")))
+
+    rem_7d = cache.get("remaining")
+    ts_7d = parse_timestamp(cache.get("resets_at"))
+    if number(rem_7d) and ts_7d and now < ts_7d:
+        items.append(format_quota(int(rem_7d), format_reset_time(ts_7d, "7d")))
+
+    return items or None
+
+
+def render(data):
+    # 1. Model + effort (Claude harness badge ✳)
+    raw_name = get_in(data, "model", "display_name") or get_in(data, "model", "id") or "Claude"
+    model_hint = f"{get_in(data, 'model', 'id') or ''} {raw_name}"
+    name = raw_name[6:].strip(" -_") or raw_name if raw_name.lower().startswith("claude") else raw_name
+    effort = get_in(data, "effort", "level")
+
+    model_part = f"{fg(C_MODEL, '✳')} {fg(C_MODEL, short(name, 20), bold=True)}"
+    if effort:
+        model_part += fg(C_EFFORT, "/" + EFFORTS.get(str(effort), str(effort)[:3]))
+    parts = [model_part]
+
+    # 2. Folder + git branch
+    cwd = get_in(data, "workspace", "current_dir") or data.get("cwd") or os.getcwd()
+    loc = fg(C_FOLDER, folder_label(cwd))
+    branch = git_branch(cwd)
+    if branch:
+        loc += " " + fg(C_BRANCH, "@" + short(branch, 18))
+    parts.append(loc)
+
+    # 3. Context window + session cost
+    ctx_win = data.get("context_window") or {}
+    pct = ctx_win.get("used_percentage")
+    sz = ctx_win.get("context_window_size") or 0
+    usage = ctx_win.get("current_usage")
+    used_tokens = (
+        sum(
+            usage.get(k) or 0
+            for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        )
+        if isinstance(usage, dict)
+        else None
+    )
+    if used_tokens is None and number(pct):
+        used_tokens = pct * sz / 100
+
+    compact = compact_window_size(data, cwd, sz)
+    ctx_label = "Ctx*" if compact else "Ctx"
+    if compact:
+        pct = used_tokens * 100 / compact if used_tokens is not None else None
+
+    dot = f" {fg(C_SEP, '·')} "
+    usage_items = []
+    if number(pct):
+        ctx_color = C_CRIT if pct >= 80 else C_WARN if pct >= 50 else C_OK
+        usage_items.append(f"{fg(C_MUTED, ctx_label)} {fg(ctx_color, f'{pct:.0f}%', bold=True)}")
+    else:
+        usage_items.append(f"{fg(C_MUTED, ctx_label)} {fg(C_MUTED, '--')}")
+
+    usd, estimated = session_cost(data, model_hint)
+    if usd is not None:
+        usage_items.append(format_cost(usd, estimated))
+    parts.append(dot.join(usage_items))
+
+    # 4. Codex quota only (5h countdown · 7d actual reset time)
+    codex_items = read_codex_quota()
+    if codex_items:
+        parts.append(f"{fg(C_CODEX, '◎')} {dot.join(codex_items)}")
+
+    sep = f" {fg(C_SEP, '│')} "
+    return sep.join(parts)
+
+
+if __name__ == "__main__":
+    try:
+        payload = json.load(sys.stdin)
+    except ValueError:
+        payload = {}
+    sys.stdout.buffer.write((render(payload) + "\n").encode("utf-8"))

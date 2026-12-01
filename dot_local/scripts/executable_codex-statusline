@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""Custom Codex CLI statusline MCP provider styled after agy-statusline."""
+
+from datetime import datetime
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+
+URI = "ui://codex-statusline/footer"
+TOOL = {
+    "name": "statusline",
+    "title": "Statusline (AGY style + 7d reset time)",
+    "description": "Tokyo Night statusline matching agy-statusline with 7d actual reset time.",
+    "inputSchema": {"type": "object", "properties": {}},
+    "_meta": {
+        "openai/ui": {"entrypoints": [{"type": "statusline", "resourceUri": URI}]}
+    },
+}
+
+# Tokyo Night palette + Codex emerald-teal harness accent (xterm-256 -> hex)
+C_MODEL = "#5fd7af"   # 79  emerald teal (Codex accent)
+C_EFFORT = "#87d7d7"  # 116 soft aqua
+C_FOLDER = "#87afff"  # 111 tokyo night blue
+C_BRANCH = "#d787d7"  # 176 soft orchid/magenta
+C_SEP = "#4e4e4e"     # 239 subtle dark divider
+C_MUTED = "#8a8a8a"   # 245 secondary label / time
+C_ICON = "#6c6c6c"    # 242 subtle icon
+C_OK = "#87d787"      # 114 mint green
+C_WARN = "#ffd75f"    # 221 warm yellow
+C_CRIT = "#ff5f5f"    # 203 coral red
+
+EFFORTS = {"low": "lo", "medium": "med", "high": "hi", "xhigh": "xhi", "max": "max"}
+FIVE_HOUR_MINS = 5 * 60
+WEEK_MINS = 7 * 24 * 60
+GIT_CACHE_TTL = 3.0
+
+_git_branch_cache = {}
+
+
+def text_node(value, color=None, bold=False):
+    props = {}
+    if color:
+        props["color"] = color
+    if bold:
+        props["weight"] = "bold"
+    if props:
+        return {"type": "text", "props": props, "children": [value]}
+    return {"type": "text", "children": [value]}
+
+
+def short(text, limit):
+    text = "".join(char for char in text if char.isprintable())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def folder_label(cwd):
+    folder = Path(os.path.normpath(cwd))
+    home = Path.home()
+    if folder == home:
+        return "~"
+    if not folder.name:
+        return str(folder)
+    parent = folder.parent
+    prefix = "~/" if parent == home else short(parent.name, 16) + "/" if parent.name else parent.anchor
+    return prefix + short(folder.name, 16)
+
+
+def git_branch(cwd):
+    if not cwd:
+        return ""
+    now = time.monotonic()
+    cached = _git_branch_cache.get(cwd)
+    if cached and now - cached[0] < GIT_CACHE_TTL:
+        return cached[1]
+    branch = ""
+    for args in (("symbolic-ref", "--short", "-q", "HEAD"), ("rev-parse", "--short", "HEAD")):
+        try:
+            res = subprocess.run(
+                ["git", "--no-optional-locks", "-C", cwd, *args],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=0.3,
+            )
+        except (OSError, subprocess.SubprocessError):
+            break
+        if res.returncode == 0 and res.stdout.strip():
+            branch = res.stdout.strip()
+            break
+    _git_branch_cache[cwd] = (now, branch)
+    return branch
+
+
+def format_tokens(count):
+    if count >= 1_000_000:
+        return f"{count / 1_000_000:.1f}M"
+    if count >= 1_000:
+        return f"{count / 1_000:.1f}K"
+    return str(int(count))
+
+
+def find_rate_limit_window(rate_limits, target_minutes, fallback_attr):
+    if not isinstance(rate_limits, list) or not rate_limits:
+        return None
+    ordered = sorted(
+        (s for s in rate_limits if isinstance(s, dict)),
+        key=lambda s: (0 if s.get("limit_id") == "codex" or s.get("limit_name") is None else 1),
+    )
+    for snap in ordered:
+        for attr in ("primary_limit", "secondary_limit"):
+            win = snap.get(attr)
+            if isinstance(win, dict) and win.get("window_minutes") == target_minutes:
+                return win
+    for snap in ordered:
+        win = snap.get(fallback_attr)
+        if isinstance(win, dict) and win.get("window_minutes") is None:
+            return win
+    return None
+
+
+def remaining_percent(window):
+    used = window.get("used_percent")
+    if not number(used):
+        return None
+    return max(0, min(100, round(100 - used)))
+
+
+def format_countdown(resets_at, fallback):
+    if not number(resets_at) or resets_at <= 0:
+        return fallback
+    seconds = int(resets_at - time.time())
+    if seconds <= 0:
+        return fallback
+    if seconds >= 86400:
+        days, rem = divmod(seconds, 86400)
+        hours = rem // 3600
+        return f"{days}d{hours}h" if hours else f"{days}d"
+    if seconds >= 3600:
+        hours, rem = divmod(seconds, 3600)
+        mins = rem // 60
+        return f"{hours}h{mins}m" if mins else f"{hours}h"
+    return f"{max(1, seconds // 60)}m"
+
+
+def format_reset_time(resets_at, fallback):
+    if not number(resets_at) or resets_at <= 0:
+        return fallback
+    try:
+        dt = datetime.fromtimestamp(resets_at).astimezone()
+    except (OSError, OverflowError, ValueError):
+        return fallback
+    return dt.strftime("%m/%d %H:%M")
+
+
+def quota_nodes(window, time_label):
+    rem = remaining_percent(window)
+    if rem is None:
+        return None
+    color = C_CRIT if rem <= 15 else C_WARN if rem <= 40 else C_OK
+    return [
+        text_node(f"{rem}%", color, bold=True),
+        text_node(" ↻", C_ICON),
+        text_node(time_label, C_MUTED),
+    ]
+
+
+def model_rates(model_hint):
+    """Return (input, cache_read, cache_write, output) USD per 1M tokens."""
+    h = (model_hint or "").lower()
+    if "opus" in h:
+        return (5.0, 0.50, 6.25, 25.0)
+    if "sonnet" in h:
+        return (3.0, 0.30, 3.75, 15.0)
+    if "haiku" in h:
+        return (1.0, 0.10, 1.25, 5.0)
+    if "flash" in h or "lite" in h:
+        return (0.30, 0.03, 0.30, 2.50)
+    if "gemini" in h:
+        return (2.0, 0.20, 2.0, 12.0)
+    if "mini" in h or "nano" in h:
+        return (0.40, 0.04, 0.40, 1.60)
+    return (2.50, 0.25, 2.50, 15.0)
+
+
+def session_cost(usage, model_hint):
+    """Return (usd, estimated) or (None, False)."""
+    exact = (usage.get("cost") or {}).get("total_cost_usd")
+    if number(exact) and exact > 0:
+        return float(exact), False
+
+    total = usage.get("total") or {}
+    in_rate, cr_rate, cw_rate, out_rate = model_rates(model_hint)
+    cr = total.get("cache_read_input_tokens") or 0
+    cw = total.get("cache_write_input_tokens") or 0
+    other = total.get("other_input_tokens")
+    tot_in = total.get("total_input_tokens") or 0
+    out = total.get("output_tokens") or 0
+    if not number(other):
+        other = max(0, tot_in - cr - cw)
+    if other + cr + cw + out > 0:
+        usd = (other * in_rate + cr * cr_rate + cw * cw_rate + out * out_rate) / 1_000_000
+        return usd, True
+
+    if number(exact) and exact == 0:
+        return 0.0, False
+    return None, False
+
+
+def cost_node(usd, estimated):
+    prefix = "~$" if estimated else "$"
+    text = f"{prefix}{usd:.3f}" if 0 < usd < 0.01 else f"{prefix}{usd:.2f}"
+    color = C_CRIT if usd >= 10.0 else C_WARN if usd >= 2.0 else C_MUTED
+    return text_node(text, color, bold=usd >= 2.0)
+
+
+def render(state):
+    thread = state.get("thread") or {}
+    account = state.get("account") or {}
+    model = thread.get("model") or {}
+    usage = thread.get("usage") or {}
+    context = usage.get("context") or {}
+    total = usage.get("total") or {}
+    cwd = (thread.get("workspace") or {}).get("cwd") or ""
+
+    sections = []
+
+    # 1. Model + reasoning effort (Codex harness badge ◎)
+    name = model.get("display_name") or model.get("id") or "Codex"
+    model_nodes = [
+        text_node("◎ ", C_MODEL),
+        text_node(short(name, 24), C_MODEL, bold=True),
+    ]
+    effort = model.get("reasoning_level")
+    if effort:
+        model_nodes.append(text_node("/" + EFFORTS.get(effort, effort), C_EFFORT))
+    sections.append(model_nodes)
+
+    # 2. Folder + git branch
+    if cwd:
+        loc_nodes = [text_node(folder_label(cwd), C_FOLDER)]
+        branch = git_branch(cwd)
+        if branch:
+            loc_nodes.append(text_node(" @" + short(branch, 18), C_BRANCH))
+        sections.append(loc_nodes)
+
+    # 3. Context used + total tokens + session cost
+    ctx_nodes = []
+    pct = context.get("used_percentage")
+    if number(pct):
+        ctx_color = C_CRIT if pct >= 80 else C_WARN if pct >= 50 else C_OK
+        ctx_nodes.append(text_node("Ctx ", C_MUTED))
+        ctx_nodes.append(text_node(f"{pct:.0f}%", ctx_color, bold=True))
+    inp = total.get("total_input_tokens")
+    out = total.get("output_tokens")
+    token_count = (inp or 0) + (out or 0) if (number(inp) or number(out)) else context.get("used_tokens")
+    if number(token_count) and token_count > 0:
+        if ctx_nodes:
+            ctx_nodes.append(text_node(" · ", C_SEP))
+        ctx_nodes.append(text_node(format_tokens(token_count), C_MUTED))
+    model_hint = f"{model.get('id') or ''} {model.get('display_name') or ''}"
+    usd, estimated = session_cost(usage, model_hint)
+    if usd is not None:
+        if ctx_nodes:
+            ctx_nodes.append(text_node(" · ", C_SEP))
+        ctx_nodes.append(cost_node(usd, estimated))
+    if ctx_nodes:
+        sections.append(ctx_nodes)
+
+    # 4. Rate limits (5h countdown · 7d actual reset time)
+    rate_limits = account.get("rate_limits")
+    quota_groups = []
+    win_5h = find_rate_limit_window(rate_limits, FIVE_HOUR_MINS, "primary_limit")
+    if win_5h:
+        nodes = quota_nodes(win_5h, format_countdown(win_5h.get("resets_at"), "5h"))
+        if nodes:
+            quota_groups.append(nodes)
+    win_7d = find_rate_limit_window(rate_limits, WEEK_MINS, "secondary_limit")
+    if win_7d:
+        nodes = quota_nodes(win_7d, format_reset_time(win_7d.get("resets_at"), "7d"))
+        if nodes:
+            quota_groups.append(nodes)
+    if quota_groups:
+        combined = []
+        for idx, group in enumerate(quota_groups):
+            if idx:
+                combined.append(text_node(" · ", C_SEP))
+            combined.extend(group)
+        sections.append(combined)
+
+    # 5. Run state
+    agent_state = (thread.get("agent") or {}).get("state")
+    if agent_state:
+        state_color = C_WARN if agent_state in ("working", "thinking") else C_MODEL if agent_state == "waiting" else C_MUTED
+        sections.append([text_node(agent_state, state_color)])
+
+    if not sections:
+        return None
+
+    children = []
+    for idx, sec in enumerate(sections):
+        if idx:
+            children.append(text_node(" │ ", C_SEP))
+        children.extend(sec)
+
+    return {"type": "row", "props": {"gap": 0, "wrap": "wrap"}, "children": children}
+
+
+def respond(method, params):
+    if method == "initialize":
+        return {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {"tools": {}, "resources": {}},
+            "serverInfo": {"name": "codex-statusline", "version": "1.0"},
+        }
+    if method == "ping":
+        return {}
+    if method == "tools/list":
+        return {"tools": [TOOL]}
+    if method == "tools/call":
+        if params.get("name") != TOOL["name"]:
+            raise ValueError("Unknown tool name")
+        return {
+            "content": [{"type": "text", "text": f"The statusline resource is {URI}."}]
+        }
+    if method == "resources/list":
+        return {
+            "resources": [
+                {"name": "footer", "uri": URI, "mimeType": "application/json"}
+            ]
+        }
+    if method == "resources/templates/list":
+        return {"resourceTemplates": []}
+    if method == "resources/read":
+        if params.get("uri") != URI:
+            raise ValueError("Unknown resource URI")
+        state = params.get("_meta", {}).get("com.openai/codex-statusline-state", {})
+        return {
+            "contents": [
+                {
+                    "uri": URI,
+                    "mimeType": "application/json",
+                    "text": json.dumps(render(state), ensure_ascii=False),
+                }
+            ]
+        }
+    raise KeyError(method)
+
+
+def main():
+    for line in sys.stdin.buffer:
+        reply = {"jsonrpc": "2.0", "id": None}
+        try:
+            request = json.loads(line)
+            if not isinstance(request, dict) or not isinstance(request.get("method"), str):
+                reply["error"] = {"code": -32600, "message": "Invalid request"}
+            elif "id" not in request:
+                continue
+            else:
+                reply["id"] = request["id"]
+                reply["result"] = respond(request["method"], request.get("params", {}))
+        except json.JSONDecodeError:
+            reply["error"] = {"code": -32700, "message": "Parse error"}
+        except KeyError:
+            reply["error"] = {"code": -32601, "message": "Method not found"}
+        except (TypeError, ValueError, AttributeError):
+            reply["error"] = {"code": -32602, "message": "Invalid parameters"}
+        print(json.dumps(reply), flush=True)
+
+
+if __name__ == "__main__":
+    main()
