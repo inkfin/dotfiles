@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Render Antigravity CLI's status-line payload without extra API calls."""
 
+from datetime import datetime, timezone
 import json
 import math
 import os
@@ -8,9 +9,25 @@ from pathlib import Path
 import subprocess
 import sys
 
+RESET = "\x1b[0m"
+BOLD = "\x1b[1m"
 
-def color(code, text):
-    return f"\x1b[{code}m{text}\x1b[0m"
+# Tokyo Night 256-color palette
+C_MODEL = 81      # bright sky cyan
+C_EFFORT = 141    # soft lavender
+C_FOLDER = 111    # tokyo night blue
+C_BRANCH = 176    # soft orchid/magenta
+C_SEP = 239       # subtle dark divider
+C_MUTED = 245     # secondary label / countdown
+C_ICON = 242      # subtle icon
+C_OK = 114        # mint green
+C_WARN = 221      # warm yellow
+C_CRIT = 203      # coral red
+
+
+def fg(code, text, bold=False):
+    prefix = f"{BOLD}\x1b[38;5;{code}m" if bold else f"\x1b[38;5;{code}m"
+    return f"{prefix}{text}{RESET}"
 
 
 def short(text, limit):
@@ -48,6 +65,46 @@ def number(value):
     return type(value) in (int, float) and math.isfinite(value)
 
 
+def reset_seconds(bucket):
+    secs = bucket.get("reset_in_seconds")
+    if number(secs) and secs > 0:
+        return int(secs)
+    ts = bucket.get("reset_time")
+    if isinstance(ts, str) and ts:
+        try:
+            dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            delta = int((dt - datetime.now(timezone.utc)).total_seconds())
+            if delta > 0:
+                return delta
+        except ValueError:
+            pass
+    return 0
+
+
+def format_countdown(seconds, fallback):
+    if seconds <= 0:
+        return fallback
+    if seconds >= 86400:
+        days, rem = divmod(seconds, 86400)
+        hours = rem // 3600
+        return f"{days}d{hours}h" if hours else f"{days}d"
+    if seconds >= 3600:
+        hours, rem = divmod(seconds, 3600)
+        mins = rem // 60
+        return f"{hours}h{mins}m" if mins else f"{hours}h"
+    return f"{max(1, seconds // 60)}m"
+
+
+def format_bucket(bucket, fallback):
+    remaining = bucket.get("remaining_fraction")
+    if bucket.get("disabled") or not number(remaining) or not (0 <= remaining <= 1):
+        return None, None
+    color_code = C_CRIT if remaining <= 0.15 else C_WARN if remaining <= 0.40 else C_OK
+    countdown = format_countdown(reset_seconds(bucket), fallback)
+    rendered = f"{fg(color_code, f'{remaining:.0%}', bold=True)} {fg(C_ICON, '↻')}{fg(C_MUTED, countdown)}"
+    return remaining, rendered
+
+
 def render(data):
     model = data.get("model") or {}
     name = model.get("display_name") or model.get("id") or "AGY"
@@ -55,27 +112,52 @@ def render(data):
     if effort and name.lower().endswith(f" ({effort})"):
         name = name[:-(len(effort) + 3)]
     efforts = {"low": "lo", "medium": "med", "high": "hi", "xhigh": "xhi", "max": "max"}
-    cwd = (data.get("workspace") or {}).get("current_dir") or data.get("cwd") or os.getcwd()
-    parts = [color(96, short(name, 24))]
+
+    parts = [fg(C_MODEL, short(name, 24), bold=True)]
     if effort in efforts:
-        parts[-1] += color(95, "/" + efforts[effort])
-    parts.append(color(94, folder_label(cwd)))
+        parts[-1] += fg(C_EFFORT, "/" + efforts[effort])
+
+    cwd = (data.get("workspace") or {}).get("current_dir") or data.get("cwd") or os.getcwd()
+    loc = fg(C_FOLDER, folder_label(cwd))
     if (data.get("vcs") or {}).get("type") == "git":
         branch = git_branch(cwd)
         if branch:
-            parts.append(color(92, "@" + short(branch, 18)))
+            loc += " " + fg(C_BRANCH, "@" + short(branch, 18))
+    parts.append(loc)
 
     ctx = (data.get("context_window") or {}).get("used_percentage")
     if number(ctx):
-        parts.append(color(91 if ctx >= 80 else 93 if ctx >= 50 else 92, f"Ctx:{ctx:.0f}%"))
+        ctx_color = C_CRIT if ctx >= 80 else C_WARN if ctx >= 50 else C_OK
+        parts.append(f"{fg(C_MUTED, 'Ctx')} {fg(ctx_color, f'{ctx:.0f}%', bold=True)}")
+
     quotas = data.get("quota") or {}
-    for key, label in (("gemini-5h", "Gemini"), ("3p-5h", "Other models")):
-        bucket = quotas.get(key) or {}
-        remaining = bucket.get("remaining_fraction")
-        if not bucket.get("disabled") and number(remaining) and 0 <= remaining <= 1:
-            severity = 91 if remaining <= 0.15 else 93 if remaining <= 0.40 else 92
-            parts.append(color(severity, f"{label} 5h:{remaining:.0%} left"))
-    return " · ".join(parts)
+    model_hint = f"{model.get('id') or ''} {model.get('display_name') or ''}".lower()
+    is_gemini = "gemini" in model_hint
+    groups = (
+        ("Gem", (("gemini-5h", "5h"), ("gemini-weekly", "7d"))),
+        ("3P", (("3p-5h", "5h"), ("3p-weekly", "7d"))),
+    )
+    active_group, other_group = groups if is_gemini else (groups[1], groups[0])
+
+    dot = f" {fg(C_SEP, '·')} "
+    active_items = []
+    for key, fallback in active_group[1]:
+        _, item = format_bucket(quotas.get(key) or {}, fallback)
+        if item:
+            active_items.append(item)
+    if active_items:
+        parts.append(dot.join(active_items))
+
+    other_items = []
+    for key, fallback in other_group[1]:
+        remaining, item = format_bucket(quotas.get(key) or {}, fallback)
+        if item and remaining is not None and remaining <= 0.40:
+            other_items.append(item)
+    if other_items:
+        parts.append(f"{fg(C_MUTED, other_group[0])} {dot.join(other_items)}")
+
+    sep = f" {fg(C_SEP, '│')} "
+    return sep.join(parts)
 
 
 if __name__ == "__main__":
