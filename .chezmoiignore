@@ -87,6 +87,7 @@ install-packages.sh
 .config/kitty/
 .local/scripts/*
 !.local/scripts/ai-commit-msg*
+!.local/scripts/herdr-split-open*
 !.local/scripts/*.bat
 !.local/scripts/*.ps1
 {{ end }}

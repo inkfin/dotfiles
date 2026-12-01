@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Split the focused Herdr pane to the right in its current directory and run a command."""
+
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+
+
+def find_herdr() -> str:
+    return (
+        os.environ.get("HERDR_BIN_PATH")
+        or shutil.which("herdr")
+        or os.path.expanduser("~/.local/bin/herdr")
+    )
+
+
+def run_json(cmd: list[str]) -> dict:
+    out = subprocess.check_output(cmd, text=True)
+    return json.loads(out)
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        sys.stderr.write("usage: herdr-split-open <command> [args...]\n")
+        return 2
+
+    herdr = find_herdr()
+    cur = run_json([herdr, "pane", "current"])["result"]["pane"]
+    pane_id = cur["pane_id"]
+    cwd = cur.get("foreground_cwd") or cur.get("cwd") or os.getcwd()
+
+    split_cmd = [
+        herdr,
+        "pane",
+        "split",
+        pane_id,
+        "--direction",
+        "right",
+        "--cwd",
+        cwd,
+        "--focus",
+    ]
+    created = run_json(split_cmd)["result"]["pane"]
+    new_pane_id = created["pane_id"] if isinstance(created, dict) else created
+
+    args = sys.argv[1:]
+    if os.name == "nt":
+        launch = f"{subprocess.list2cmdline(args)}; exit"
+    else:
+        launch = f"exec {shlex.join(args)}"
+
+    subprocess.check_call([herdr, "pane", "run", new_pane_id, launch])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

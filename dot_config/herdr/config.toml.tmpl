@@ -153,6 +153,28 @@ description = "open scratch terminal"
 width = "80%"
 height = "80%"
 
+# split right and open nvim in current pane directory
+[[keys.command]]
+key = "prefix+v"
+type = "shell"
+{{- if eq .chezmoi.os "windows" }}
+command = 'python "{{ .chezmoi.homeDir }}/.local/scripts/herdr-split-open" nvim .'
+{{- else }}
+command = '{{ .chezmoi.homeDir }}/.local/scripts/herdr-split-open nvim .'
+{{- end }}
+description = "open nvim in right split"
+
+# split right and open lazygit in current pane directory
+[[keys.command]]
+key = "prefix+d"
+type = "shell"
+{{- if eq .chezmoi.os "windows" }}
+command = 'python "{{ .chezmoi.homeDir }}/.local/scripts/herdr-split-open" lazygit'
+{{- else }}
+command = '{{ .chezmoi.homeDir }}/.local/scripts/herdr-split-open lazygit'
+{{- end }}
+description = "open lazygit in right split"
+
 # Legacy indexed shortcut config is still parsed for compatibility.
 # Prefer switch_tab, switch_workspace, and focus_agent for new configs.
 # [keys.indexed]
