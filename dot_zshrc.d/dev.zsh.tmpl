@@ -71,6 +71,43 @@ source_once_if_readable "$NVM_DIR/bash_completion"  # This loads nvm bash_comple
 ## ---- fnm ----
 export_if_undefined FNM_DIR "$HOME/.local/fnm"
 
+## ---- conda (lazy-loaded) ----
+# Auto-discover conda without paying ~550ms for `conda shell.zsh hook` on every shell start.
+# Override the location on any machine via CONDA_ROOT in ~/.zshenv or local.zsh.
+() {
+    local root
+    for root in \
+        "${CONDA_ROOT:-}" \
+        "$HOME/miniconda3" \
+        "$HOME/miniforge3" \
+        "$HOME/mambaforge" \
+        "$HOME/anaconda3" \
+        "${HOMEBREW_PREFIX:+$HOMEBREW_PREFIX/Caskroom/miniconda/base}" \
+        "/opt/conda"; do
+        if [[ -n "$root" && -x "$root/bin/conda" ]]; then
+            export CONDA_ROOT="$root"
+            break
+        fi
+    done
+}
+
+if [[ -n "${CONDA_ROOT:-}" && -x "$CONDA_ROOT/bin/conda" ]]; then
+    _lazy_load_conda() {
+        unfunction conda mamba _lazy_load_conda 2>/dev/null
+        local __conda_setup
+        __conda_setup="$("$CONDA_ROOT/bin/conda" 'shell.zsh' 'hook' 2>/dev/null)"
+        if [[ $? -eq 0 ]]; then
+            eval "$__conda_setup"
+        elif [[ -f "$CONDA_ROOT/etc/profile.d/conda.sh" ]]; then
+            source "$CONDA_ROOT/etc/profile.d/conda.sh"
+        else
+            prepend_to_path PATH "$CONDA_ROOT/bin"
+        fi
+    }
+    conda() { _lazy_load_conda && conda "$@"; }
+    [[ -x "$CONDA_ROOT/bin/mamba" ]] && mamba() { _lazy_load_conda && mamba "$@"; }
+fi
+
 ## ---- bun ----
 export_if_undefined BUN_HOME "$HOME/.bun"
 if [[ -d "$BUN_HOME" ]]; then
