@@ -1,10 +1,10 @@
 ---
 name: agent-mailbox
-description: File-based peer exchange for multi-agent teams under ~/.cache/agents-supervisor. Use when agents must claim shared tasks or message each other mid-flight.
+description: File-based peer exchange for multi-agent teams under ~/.cache/agent-mailbox. Use when agents must claim shared tasks or message each other mid-flight.
 disable-model-invocation: true
 ---
 
-Coordinate peers through files under home cache — not the repo. Final reports to a lead still go to `~/.cache/agents-supervisor/<YYYYMMDD>/<agent-name>.md`; this skill is only for mid-flight peer exchange.
+Coordinate peers through files under home cache — not the repo. Final reports to a lead go wherever the spawn prompt says; this skill is only for mid-flight peer exchange.
 
 ## When not to use
 
@@ -13,7 +13,7 @@ Single agent, or workers that only report back to a lead with no need to talk to
 ## Team root
 
 ```
-~/.cache/agents-supervisor/<YYYYMMDD>/teams/<team-slug>/
+~/.cache/agent-mailbox/<YYYYMMDD>/<team-slug>/
 ```
 
 Create the tree if missing. One team, one slug (e.g. `auth-debate`). All peers share the same root.

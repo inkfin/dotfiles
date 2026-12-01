@@ -36,9 +36,7 @@ Do **not** use this skill for:
 
 - Interactive TUI attach with clipboard/image bridge → `herdr --remote <host>`
   (Windows: `wsl herdr --remote <host>`; native `herdr.exe` rejects remote mode).
-- Full coding-agent sessions on a remote checkout that already runs Herdr → SSH
-  there (or a Herdr control path) and use agents-supervisor / `herdr` locally on
-  that host. `herdr --remote` is attach-only and must not be used for automation.
+  `herdr --remote` is attach-only and must not be used for automation.
 
 ## Windows MCP
 
@@ -133,9 +131,8 @@ scp -o BatchMode=yes win-workstation:C:/path/to/log.txt /tmp/log.txt
 ## Reporting
 
 Capture MCP results, command output, or fetched files into the requested
-deliverable (often `~/.cache/agents-supervisor/<date>/<name>.md` when a supervisor
-dispatched you). Prefer summarizing on this machine; remote paths are not local
-paths. Fetch artifacts when the deliverable requires local files.
+deliverable (the report path named in the dispatch prompt, if any). Prefer
+summarizing on this machine; remote paths are not local paths. Fetch artifacts when the deliverable requires local files.
 
 ## Prompting a sub-agent
 
