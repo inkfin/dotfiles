@@ -233,10 +233,10 @@ def render(state):
 
     sections = []
 
-    # 1. Model + reasoning effort (Codex harness badge ◎)
+    # 1. Model + reasoning effort (Codex harness badge ⬡)
     name = model.get("display_name") or model.get("id") or "Codex"
     model_nodes = [
-        text_node("◎ ", C_MODEL),
+        text_node("⬡ ", C_MODEL),
         text_node(short(name, 24), C_MODEL, bold=True),
     ]
     effort = model.get("reasoning_level")
