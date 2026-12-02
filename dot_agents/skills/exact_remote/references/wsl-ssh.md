@@ -16,9 +16,9 @@ before starting SSH, and pins SSH sessions to that launch's interop endpoint.
 2. Deploy `~/.wslconfig` and the scripts with `chezmoi apply` on the Windows side.
    The `work` profile uses NAT with `localhostForwarding = true`. If you changed
    WSL networking, stop WSL jobs and run `wsl --shutdown` to load the change.
-3. Copy the calling machine's **public** key to Windows. Use a file containing
-   one key per line if there are several authorized clients. From elevated
-   PowerShell 7 under the Windows owner account, while the owner is signed in,
+3. Copy the calling machine's **public** key to Windows as the standard Windows
+   user. Use a file containing one key per line if there are several authorized
+   clients. From elevated PowerShell 7 under the Windows owner account, while the owner is signed in,
    run this command with the appropriate distro, key file and authorized source
    address. Use the IPv4 source address seen by Windows, including any source
    NAT or SSH jump host. IPv4 CIDRs can be passed as an array.
@@ -31,8 +31,11 @@ before starting SSH, and pins SSH sessions to that launch's interop endpoint.
    Setup prepares OpenSSH in Ubuntu and configures the Windows firewall,
    portproxy, and the `Chezmoi WSL SSH` login task. Add `-ListenAddress` to bind
    the Windows proxy to one local IPv4 address. The default binds all local IPv4
-   interfaces with ingress restricted to the supplied sources. Re-run setup to
-   replace keys or update permitted sources. This restarts the managed listener.
+   interfaces with ingress restricted to the supplied sources. Setup gives
+   ownership of its deployed scripts and state files to the Windows owner
+   before starting the limited task. The input public-key file retains its
+   original owner. Re-run setup to replace keys or update permitted sources.
+   This restarts the managed listener.
 
 4. Add a machine-local alias under `~/.ssh/config` **above** generic `Host *`
    entries. Keep real addresses, usernames and routing in the machine inventory.
@@ -47,10 +50,16 @@ before starting SSH, and pins SSH sessions to that launch's interop endpoint.
    ```
 
 5. Compare the SSH host key fingerprint with the one setup prints on Windows.
-   After verifying it, run the token check from the actual SSH client:
+   After verifying it, check that this session's pinned interop socket is
+   listening and test the Windows token from the actual SSH client:
 
    ```bash
    ssh -T -o BatchMode=yes win-build-wsl '
+     if ! test -S "${WSL_INTEROP:-}" ||
+        ! ss -xlH | grep -F -- " $WSL_INTEROP " >/dev/null; then
+       echo "WSL interop socket is not listening: ${WSL_INTEROP:-unset}" >&2
+       exit 1
+     fi
      exec "$CHEZMOI_WINDOWS_PWSH" -NoProfile -NonInteractive \
        -File "$CHEZMOI_WINDOWS_TOKEN_CHECK" -ExpectedSid "$CHEZMOI_WINDOWS_OWNER_SID"
    '
@@ -76,9 +85,14 @@ before starting SSH, and pins SSH sessions to that launch's interop endpoint.
 - If Windows can reach localhost port `16011` but the client cannot reach
   `16010`, check `netsh interface portproxy show all`, the source scope of
   `Chezmoi-WSL-SSH-16010`, and the upstream network ACL.
-- If SSH reaches WSL but `pwsh.exe` or the token check fails, inspect the launcher
-  log and restart the limited task from the owner's signed-in session. Use the
-  `*-admin` alias only for a separate operation that needs elevation.
+- If the pinned socket is missing or the health check fails, inspect the
+  launcher log and restart the limited task from the owner's signed-in session.
+  A fresh task launch pins its own verified socket. Other sockets in `/run/WSL`
+  belong to other launches. Use the `*-admin` alias only for an explicitly
+  requested administrative operation.
+- On each Linux caller (DevCloud or an Ubuntu WSL distro), update its chezmoi
+  checkout and apply `~/.local/scripts/remote` to deploy the current CLI. Verify
+  with `chezmoi verify ~/.local/scripts/remote` on that caller.
 - To remove this setup, disable the `Chezmoi-WSL-SSH-16010` firewall rule, delete
   the corresponding `16010` v4tov4 portproxy, and stop and unregister the
   `Chezmoi WSL SSH` task. Stop the Linux listener in that distro with

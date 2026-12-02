@@ -11,7 +11,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $owner = [Security.Principal.WindowsIdentity]::GetCurrent()
-$state = Join-Path $env:LOCALAPPDATA 'chezmoi\wsl-ssh'
+$stateRoot = Join-Path $env:LOCALAPPDATA 'chezmoi'
+$state = Join-Path $stateRoot 'wsl-ssh'
 $settingsFile = Join-Path $state 'settings.json'
 $keyFile = Join-Path $state 'authorized_keys'
 $log = Join-Path $state 'sshd.log'
@@ -56,6 +57,18 @@ function Assert-IPv4([string]$Address) {
         $parsed.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork -or
         $parsed.ToString() -ne $Address) {
         throw "Expected an IPv4 address: $Address"
+    }
+}
+
+function Set-SetupOwner([string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Expected a regular setup path: $Path"
+    }
+    $acl = Get-Acl -LiteralPath $Path
+    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $owner.User) {
+        $acl.SetOwner($owner.User)
+        Set-Acl -LiteralPath $Path -AclObject $acl
     }
 }
 
@@ -104,11 +117,21 @@ if (($proxy.PSObject.Properties | Where-Object { $_.Name -like '*/16010' -and
     throw 'Windows port 16010 is already configured. Inspect the existing listener or portproxy before setup.'
 }
 
+if (-not (Test-Path -LiteralPath $stateRoot)) {
+    New-Item -ItemType Directory -Path $stateRoot | Out-Null
+    Set-SetupOwner $stateRoot
+}
 New-Item -ItemType Directory -Path $state -Force | Out-Null
+# Limit ownership repairs to this installer's files and keep the input key file untouched.
+foreach ($path in $PSCommandPath, $tokenGuard, $linuxLauncher, $state, $settingsFile, $keyFile) {
+    if (Test-Path -LiteralPath $path) { Set-SetupOwner $path }
+}
 if ($task) { Stop-ScheduledTask -TaskName $taskName }
 if ($old) { Disable-NetFirewallRule -Name $ruleName }
 [IO.File]::WriteAllText($keyFile, ($keys -join "`n") + "`n")
+Set-SetupOwner $keyFile
 @{ Distro = $Distro; OwnerSid = $owner.User.Value } | ConvertTo-Json | Set-Content -LiteralPath $settingsFile
+Set-SetupOwner $settingsFile
 Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
 
 $action = New-ScheduledTaskAction -Execute $pwsh -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -File `"$PSCommandPath`" -Launch"

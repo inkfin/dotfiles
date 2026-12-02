@@ -9,7 +9,11 @@ owner_sid=$5
 
 # SSH sessions do not inherit the launcher environment. Use the interop endpoint
 # of this foreground WSL launch, whose Windows identity we check before binding.
-[[ ${WSL_INTEROP:-} =~ ^/run/WSL/[0-9]+_interop$ && -S $WSL_INTEROP ]]
+if ! [[ ${WSL_INTEROP:-} =~ ^/run/WSL/[0-9]+_interop$ && -S $WSL_INTEROP ]] ||
+    ! ss -xlH | grep -F -- " $WSL_INTEROP " >/dev/null; then
+    printf 'WSL interop socket is not listening: %s\n' "${WSL_INTEROP:-unset}" >&2
+    exit 1
+fi
 "$pwsh" -NoProfile -NonInteractive -File "$windows_guard" -ExpectedSid "$owner_sid"
 
 export DEBIAN_FRONTEND=noninteractive

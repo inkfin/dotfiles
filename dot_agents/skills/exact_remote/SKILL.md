@@ -135,6 +135,11 @@ PowerShell may treat paths on the Linux filesystem as remote UNC paths under
 ```bash
 host=win-build-wsl
 remote run "$host" -- bash -c '
+  if ! test -S "${WSL_INTEROP:-}" ||
+     ! ss -xlH | grep -F -- " $WSL_INTEROP " >/dev/null; then
+    echo "WSL interop socket is not listening: ${WSL_INTEROP:-unset}" >&2
+    exit 1
+  fi
   exec "$CHEZMOI_WINDOWS_PWSH" -NoProfile -NonInteractive \
     -File "$CHEZMOI_WINDOWS_TOKEN_CHECK" -ExpectedSid "$CHEZMOI_WINDOWS_OWNER_SID"
 '
@@ -215,6 +220,17 @@ requires local files.
 
 ## Prompting a sub-agent
 
-If you dispatch another agent, name the exact SSH alias (e.g.
-`win-build-wsl` vs `win-workstation-admin`), the remote paths, the goal,
-constraints (e.g. read-only), and where to write the report on **this** host.
+Use this prompt structure for routine Windows work. Fill in the exact alias,
+paths, goal, constraints, and local output path:
+
+```text
+SSH alias: win-build-wsl or win-workstation-wsl (choose one explicitly)
+Run under the desktop owner's standard Windows token. Verify the WSL interop
+socket and token before Windows work. Use this WSL alias for file transfers,
+package managers, scripts, builds, and agents. If the check fails, report it
+and stop. An admin alias may be used only for a separately requested admin
+operation that explicitly names it.
+Remote paths and goal: …
+Constraints: …
+Write results on the calling host at: …
+```
