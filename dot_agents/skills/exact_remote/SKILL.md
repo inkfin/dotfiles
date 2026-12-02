@@ -17,6 +17,46 @@ for Windows hosts, or the local `remote` CLI (`~/.local/scripts/remote`) for
 Unix hosts with `bash`. Do the work yourself — do not hand the user commands
 to copy and run.
 
+## Operating rules (user directive, 2026-12-02)
+
+1. **No large files through SSH forwarding/pipes.** Never pipe file contents
+   through `ssh` (`cat | ssh`, `ssh ... > file`) to transfer data. Use a direct
+   channel instead: `sftp`/`scp` (once working), a SMB share, or a
+   Windows-side copy tool (RoboCopy) launched on the machine itself.
+2. **No long trial-and-error over SSH.** Do not iterate a dozen PowerShell
+   one-liners over an SSH session to debug a machine-local problem (service
+   config, SSH/SFTP, stdout pollution, profiles). Instead either:
+   - **write a script** to the remote machine and run it once (base64 write
+     via `EncodedCommand` is fine), or
+   - **dispatch the machine-local agent** (precedence matters, see
+     "Agent precedence" below): **tclaude** first, **grok / cursor-agent**
+     second, **tcodex** last. Always set the model explicitly (see below).
+     For long prompts, write the prompt to a file on that machine and pass
+     `tclaude -p (Get-Content prompt.txt -Raw)`.
+
+### Agent precedence & model / cost rules
+
+| Priority | Agent | Where | Model |
+|---|---|---|---|
+| 1 | **tclaude** | build machine (`win-build-*`) | `claude-hy4flash[1m]` (spoken "hy4-flash", **free internally**) for routine work; `claude-hy4[1m]` for harder work |
+| 2 | **grok / cursor-agent** | workstation (`win-workstation-*`) | `cursor-grok-4.7` (slightly smarter; **paid, quota available** — use when tclaude's free tier is not enough or on the client/GPU side) |
+| 3 | **tcodex** | build machine | `hy4-flash` equivalent (`claude-hy4flash[1m]`) — last resort |
+
+- tclaude/tcodex **can use the internal free `hy4-flash`**; grok **cannot** —
+  grok uses its own paid models (we have a quota). Prefer the free tier first.
+- Hard task on the build machine → `tclaude --model 'claude-hy4[1m]'`.
+- Mechanical / known-repro work → `tclaude --model 'claude-hy4flash[1m]'`.
+- Example: `tclaude -p --model 'claude-hy4flash[1m]' '<prompt>'`.
+- When dispatching, state the model explicitly in the command — bare
+  `hy4-flash` is rejected by the CLI.
+3. **SVN/Git checkouts run on the target machine**, never by copying through
+   this Linux box. Fresh `svn checkout` / `git clone` from the target's own
+   shell is the default; for huge working copies prefer copying from another
+   Windows host with a direct copy tool, then `svn cleanup`/`svn update`.
+4. **Config changes that affect SSH itself** (sshd_config, DefaultShell,
+   profile) must be validated (`sshd -t`) before restarting sshd, and verified
+   with a fresh connection from this machine.
+
 - **Windows headless builds:** prefer `win-build-builder` (older dedicated
   build machine) to avoid consuming `win-workstation` resources.
 - **Windows workstation tasks / client joint-debug / env setup:** use
@@ -41,6 +81,21 @@ This file is **machine-local and not tracked in dotfiles**:
   installed tool, or host quirk (create the file if missing).
 - Keep company/project paths, internal IPs, and machine-specific notes in
   `~/.local/share/remote/hosts.md` — never put them in this skill file.
+
+### Troubleshooting FAQs (read before debugging a recurring symptom)
+
+Problems are grouped by **where the fix must be applied**, not by host name:
+
+- [`references/windows.md`](references/windows.md) — Windows-side issues:
+  SFTP "message too long" / stdout pollution, RedirectionGuard symlink
+  warnings, SVN realm/DPAPI auth (`E215004`), TortoiseSVN CLI, PsExec/runas
+  1385, agent install & model names, PowerShell script/quoting gotchas.
+- [`references/linux.md`](references/linux.md) — Linux-side issues:
+  non-interactive `!` shell cannot prompt, background-task timeouts,
+  file-transfer rules, ssh config/alias changes, sub-agent dispatch.
+
+Machine-specific facts (paths, IPs, versions, aliases) stay in `hosts.md`;
+**problem → fix patterns** go in these reference files.
 
 ## When to use
 
@@ -139,10 +194,12 @@ user-named model; otherwise pick by difficulty:
 | Job | `--model` |
 |---|---|
 | Mechanical: logs, one file, known repro | `composer-2.5-fast` |
-| Hard: multi-file, crash/shader, architecture | `cursor-grok-4.6-high` |
+| Hard: multi-file, crash/shader, architecture | `cursor-grok-4.7` |
 
-Unsure and it will edit → `cursor-grok-4.6-high`. Read-only →
-`composer-2.5-fast` + `--mode plan` (and state read-only in the prompt).
+Unsure and it will edit → `cursor-grok-4.7` (paid quota, slightly smarter;
+prefer **tclaude + hy4-flash** on the build machine first because it is free
+internally). Read-only → `composer-2.5-fast` + `--mode plan` (and state
+read-only in the prompt).
 
 ```bash
 ssh -T -o BatchMode=yes win-workstation-admin \
