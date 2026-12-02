@@ -1,0 +1,3 @@
+{{- if eq .chezmoi.os "windows" }}
+{{- include (joinPath .chezmoi.sourceDir "dot_config/PowerShell/Utilities.ps1") | trimSuffix "\n" -}}
+{{- end }}

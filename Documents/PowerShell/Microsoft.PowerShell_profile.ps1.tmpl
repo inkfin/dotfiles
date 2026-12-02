@@ -1,0 +1,5 @@
+{{- /* Real copy of the canonical config — symlinks are untrusted by pwsh 7.7
+       (Level 1 links break profile loading and scoop shims). Windows only. */}}
+{{- if eq .chezmoi.os "windows" }}
+{{- include (joinPath .chezmoi.sourceDir "dot_config/PowerShell/Microsoft.PowerShell_profile.ps1") | trimSuffix "\n" -}}
+{{- end }}

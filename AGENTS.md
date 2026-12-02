@@ -79,6 +79,24 @@ Server profiles deploy no GUI config: `.chezmoi.toml.tmpl` skips the whole
 
 3. **OS filtering**: `.chezmoiignore` uses `{{ if eq/ne .chezmoi.os "xxx" }}` blocks to exclude per-platform files.
 
+4. **Do not use `symlink_` for Windows PowerShell profiles** (`Documents/PowerShell/`,
+   `Documents/WindowsPowerShell/`). PowerShell 7.7 (Microsoft Store build) rejects
+   Level 1 symlinks with `The path cannot be traversed because it contains an
+   untrusted mount point`, which breaks profile loading and scoop shims (`nvim`,
+   etc.). A non-elevated `chezmoi apply` re-creates links as Level 1, so this
+   fails again on every apply. Keep the canonical file in `dot_config/PowerShell/`
+   and ship a real copy in each `Documents/<host>/` via:
+   ```gotemplate
+   {{- if eq .chezmoi.os "windows" }}
+   {{- include (joinPath .chezmoi.sourceDir "dot_config/PowerShell/<name>.ps1") | trimSuffix "\n" -}}
+   {{- end }}
+   ```
+   `include` takes an **absolute path** — `.chezmoi.sourceDir` is required, a
+   relative path resolves against the destination dir. `trimSuffix "\n"` keeps
+   the copy byte-identical (chezmoi otherwise adds a trailing newline). This
+   preserves `$PSScriptRoot` for dot-sourced `PSReadline_config.ps1`,
+   `Utilities.ps1`, and `Local.ps1`.
+
 ## File Naming Conventions
 
 | Prefix/Suffix | Purpose |
