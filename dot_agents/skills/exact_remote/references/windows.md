@@ -15,9 +15,19 @@ This file holds **recurring problem → fix** patterns seen across Windows hosts
   like `C:\Program Files\OpenSSH\sftp-server.exe`, not bare `sftp-server.exe`),
   `HKLM:\SOFTWARE\OpenSSH\DefaultShell`, all profile levels (including
   `AllUsersAllHosts`), and parent process of the pwsh that sshd spawns.
-- Fixes that preserve interactive SSH: add an early `return` in the profile
-  when the parent process is `sshd`/`sftp-server`/`sshd-session`, or set
-  DefaultShell to `cmd.exe`. **Validate with `sshd -t` before restarting sshd.**
+- **Best fix (verified 2026-12-02):** set
+  `HKLM\SOFTWARE\OpenSSH\DefaultShell` to
+  `C:\Windows\System32\cmd.exe`. cmd does not load PowerShell profiles,
+  so the SFTP channel stays clean. No sshd restart is needed (new sessions
+  pick it up immediately). Side effect: interactive SSH now starts in cmd;
+  `ssh host 'pwsh -NoProfile -Command "..."'` still works, so use that when
+  PowerShell syntax is needed.
+- Narrower alternative: guard **all** PowerShell profile levels
+  (`CurrentUserCurrentHost`, `CurrentUserAllHosts`, `AllUsersAllHosts`) with
+  an early return when the parent process is `sshd`/`sftp-server`. Easy to
+  miss one level — this is what happened here (guarding only
+  `Microsoft.PowerShell_profile.ps1` left `profile.ps1` unguarded).
+- Validate with `sshd -t` before restarting sshd if sshd_config was touched.
 - Verify from Linux with the **right port** (these hosts use 36000/36001,
   never 22): `printf 'pwd\nquit\n' | sftp -P 36000 -o BatchMode=yes <host>`.
   An agent run locally on the Windows box must be told the ports explicitly —
