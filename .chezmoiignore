@@ -69,6 +69,7 @@ install-packages.ps1
 .local/scripts/*.bat
 .local/scripts/*.ps1
 .local/scripts/*.py
+.local/scripts/start-wsl-sshd.sh
 {{ end }}
 
 # Unix specific settings
@@ -90,6 +91,7 @@ install-packages.sh
 !.local/scripts/herdr-split-open*
 !.local/scripts/*.bat
 !.local/scripts/*.ps1
+!.local/scripts/start-wsl-sshd.sh
 {{ end }}
 
 # xclip shim: headless Linux servers + WSL only — GUI Linux/macOS/Windows

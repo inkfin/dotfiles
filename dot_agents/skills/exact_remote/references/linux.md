@@ -30,7 +30,7 @@ orchestrating remote hosts (not the remote Windows hosts themselves).
   to move data — slow, fragile, and explicitly disallowed by the user's
   operating rules. Use `sftp`/`scp` (direct channel), a SMB share, or a
   Windows-side copy tool (RoboCopy) launched on the machine itself.
-- `sftp` to a Windows host uses the **non-default port** (36000/36001 here):
+- `sftp` to a Windows host uses the **non-default port** (36000 here):
   `printf 'pwd\nquit\n' | sftp -P 36000 -o BatchMode=yes <host>`.
 - If `sftp` reports "Received message too long", see `windows.md` — the fault
   is on the Windows side, not here.
@@ -39,12 +39,8 @@ orchestrating remote hosts (not the remote Windows hosts themselves).
 
 - Keep alias definitions in `~/.ssh/config` with `HostName`, `User`, `Port`,
   `IdentityFile`, and `ProxyJump` where needed. Prefer aliases over raw IP.
-- When a host's 36001 user changes (builder → finkzhang), update **both** the
-  remote `sshd_config` (`Match LocalPort 36001` → `AllowUsers` +
-  `AuthorizedKeysFile`) and the local alias; verify with
-  `ssh -T -o BatchMode=yes <alias> 'whoami; hostname'`.
-- Ensure our public key is in the target user's `authorized_keys` before
-  flipping the user in sshd_config, or the new alias will fail auth.
+- Set WSL aliases to port `16010` and use the distro's Linux username. Verify
+  the host key and Windows token using the [WSL SSH setup](wsl-ssh.md).
 
 ## Sub-agents / orchestration
 

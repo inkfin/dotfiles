@@ -95,6 +95,11 @@ dot_local/scripts/   # Cross-platform scripts
 5. **Scripts**: cross-platform logic in Python, `.bat` wrapper for Windows.
 6. For detailed conventions, see [AGENTS.md](./AGENTS.md).
 
+### Windows remote access through WSL
+
+Use the [WSL SSH setup guide](dot_agents/skills/exact_remote/references/wsl-ssh.md)
+to provision TCP `16010`, configure SSH keys, and verify the Windows token.
+
 ### Pre-installation steps
 
 #### Windows

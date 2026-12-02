@@ -6,6 +6,7 @@ maxCrashDumpCount = 2
 {{- if hasSuffix "work" .profile }}
 # Work network breaks mirrored mode (VPN tun takes over mirrored traffic)
 networkingMode = nat
+localhostForwarding = true
 {{- else }}
 networkingMode = mirrored
 

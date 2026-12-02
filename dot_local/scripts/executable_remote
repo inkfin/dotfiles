@@ -80,14 +80,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         remote = f"cd {shlex.quote(args.cwd)} && {remote}"
 
     # Login shell so PATH matches an interactive SSH session.
-    argv = [*ssh_base(args.host), "bash", "-lc", remote]
+    argv = [*ssh_base(args.host), shlex.join(["bash", "-lc", remote])]
     return subprocess.call(argv)
 
 
 def cmd_get(args: argparse.Namespace) -> int:
     remote_path = args.remote_path
     if args.output in (None, "-"):
-        argv = [*ssh_base(args.host), "cat", "--", remote_path]
+        argv = [*ssh_base(args.host), shlex.join(["cat", "--", remote_path])]
         return subprocess.call(argv)
 
     out = Path(args.output)
@@ -138,9 +138,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     parser = build_parser()
-    args = parser.parse_args()
+    argv = sys.argv[1:]
+    # argparse's REMAINDER captures options after the host. Normalize the
+    # documented `run HOST --cwd DIR` form before parsing the command.
+    if len(argv) >= 3 and argv[0] == "run" and argv[2] == "--cwd":
+        if len(argv) < 4 or argv[3] == "--":
+            parser.error("--cwd requires a directory")
+        argv = ["run", *argv[2:4], argv[1], *argv[4:]]
+    args = parser.parse_args(argv)
 
-    # argparse.REMAINDER keeps a leading "--"; drop it.
     if args.action == "run" and args.command and args.command[0] == "--":
         args.command = args.command[1:]
 

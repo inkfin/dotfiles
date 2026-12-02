@@ -28,7 +28,7 @@ This file holds **recurring problem → fix** patterns seen across Windows hosts
   miss one level — this is what happened here (guarding only
   `Microsoft.PowerShell_profile.ps1` left `profile.ps1` unguarded).
 - Validate with `sshd -t` before restarting sshd if sshd_config was touched.
-- Verify from Linux with the **right port** (these hosts use 36000/36001,
+- Verify from Linux with the **right port** (these hosts use 36000,
   never 22): `printf 'pwd\nquit\n' | sftp -P 36000 -o BatchMode=yes <host>`.
   An agent run locally on the Windows box must be told the ports explicitly —
   otherwise it will test `localhost:22` and report a false failure.

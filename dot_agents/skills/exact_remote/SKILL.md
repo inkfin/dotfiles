@@ -12,10 +12,9 @@ description: >-
 
 # Remote
 
-Local file and shell tools only operate on this machine. Use SSH/SCP directly
-for Windows hosts, or the local `remote` CLI (`~/.local/scripts/remote`) for
-Unix hosts with `bash`. Do the work yourself — do not hand the user commands
-to copy and run.
+Local file and shell tools operate on this machine. Use the `remote` CLI
+(`~/.local/scripts/remote`) or SSH/SCP for Unix and WSL hosts. Use native
+Windows SSH for explicit administration. Do the remote work yourself.
 
 ## Operating rules (user directive, 2026-12-02)
 
@@ -56,24 +55,15 @@ to copy and run.
 4. **Config changes that affect SSH itself** (sshd_config, DefaultShell,
    profile) must be validated (`sshd -t`) before restarting sshd, and verified
    with a fresh connection from this machine.
-5. **Agents run as the ordinary `finkzhang` login.** On the build machine use
-   `win-build-builder` (36001, finkzhang via per-user keys) for all
-   tclaude/tcodex work. Note: `win-build-admin` (36000) logs into the *same*
-   Windows account `finkzhang` (only the auth key/privilege source differs),
-   so both aliases share `C:\Users\finkzhang` — an agent installed under one
-   is visible under the other. Keep **one** install, in finkzhang's profile;
-   do not install a second agent copy under an admin-specific location. If a
-   task genuinely needs elevation, do it **manually over `win-build-admin`
-   SSH yourself** — do not run the agent with elevated privileges. Agent
-   output must be finkzhang-owned so later steps can use 36001.
+5. **Windows jobs use the desktop owner's standard Windows token.** Use the
+   `*-wsl` aliases for Windows commands and agents. Before running a Windows
+   job, verify the token from that SSH session using `test-wsl-ssh-token.ps1`.
+   Keep one install of each Windows tool in the owner's Windows profile. Use
+   `*-admin` manually for operations that require elevation.
 
-- **Windows headless builds:** prefer `win-build-builder` (older dedicated
-  build machine) to avoid consuming `win-workstation` resources.
-- **Windows workstation tasks / client joint-debug / env setup:** use
-  `win-workstation-builder` by default, or `win-workstation-admin` when admin
-  privileges, system configuration, `finkzhang`'s profile, or `cursor-agent`
-  are needed.
-- **Linux / Unix hosts:** use `~/.local/scripts/remote` (or plain `ssh`/`scp`).
+- **Headless builds:** prefer `win-build-wsl`.
+- **Workstation tasks and client joint-debug:** prefer `win-workstation-wsl`.
+- **Linux / Unix hosts:** use `remote` or SSH/SCP.
 
 ## Machine-local inventory (untracked)
 
@@ -124,104 +114,55 @@ Do **not** use this skill for:
   (Windows: `wsl herdr --remote <host>`; native `herdr.exe` rejects remote mode).
   `herdr --remote` is attach-only and must not be used for automation.
 
-## Windows hosts (SSH)
+## Windows hosts over WSL SSH
 
-Two Windows machines are configured in `~/.ssh/config`, each with two native
-Windows identities:
+| SSH alias | Port | Use for |
+|---|---|---|
+| `win-build-wsl` | `16010` | Headless builds, scripts, tclaude / tcodex |
+| `win-workstation-wsl` | `16010` | Workstation scripts, files, client joint-debug, cursor-agent |
+| `win-build-admin`, `win-workstation-admin` | `36000` | Native Windows SSH for explicit administration |
 
-| SSH alias | Host | User / Port | Privilege | Use for |
-|---|---|---|---|---|
-| `win-build-builder` | `FINKZHANG-BUILDPC` | `builder` / `36001` | Standard user | **Default for headless builds / compilation** |
-| `win-build-admin` | `FINKZHANG-BUILDPC` | `finkzhang` / `36000` | Admin (`finkzhang` profile) | Admin ops, env config, or `finkzhang`-owned paths on `win-build` |
-| `win-workstation-builder` | `finkzhang-workstation` | `builder` / `36001` | Standard user | **Default for routine workstation commands** |
-| `win-workstation-admin` | `finkzhang-workstation` | `finkzhang` / `36000` | Admin (`finkzhang` profile) | Admin ops, env config, `finkzhang`-owned paths, or `cursor-agent` |
+See [WSL SSH setup](references/wsl-ssh.md) for provisioning, token verification,
+and migration. Look up paths and SSH routing in `~/.local/share/remote/hosts.md`.
 
-Rules for picking a target:
-
-1. **Offload headless builds to `win-build-*`** unless the task specifically
-   requires files, GPU, or state that only live on `win-workstation`.
-2. **Start with `*-builder`** (least privilege). Switch to `*-admin` when an
-   operation needs administrator privileges, Windows environment/system config,
-   access to `finkzhang`'s user profile/files, or `cursor-agent`.
-3. **Do not use `win-workstation-wsl` or `win-build-wsl`** for now (known
-   issues).
-
-### Running commands and transferring files
-
-Do **not** use `remote run` or stdout-mode `remote get` on native Windows: both
-assume remote `bash`/`cat`. OpenSSH on both Windows hosts defaults to
-PowerShell 7 (`pwsh.exe`). Use native `ssh -T` directly with PowerShell
-commands, and `scp`/`sftp` for file transfers:
+Run Linux commands and transfer files with `remote`. A Windows drive such as
+`D:` usually appears at `/mnt/d`. Use `wslpath -w` to pass an absolute Windows
+path to a Windows binary. Verify the actual Windows token, then stage the `.ps1`
+on a Windows drive with SCP/SFTP and invoke it with `pwsh.exe -File` from WSL.
+PowerShell may treat paths on the Linux filesystem as remote UNC paths under
+`RemoteSigned`.
 
 ```bash
-# Quick identity / connectivity check
-ssh -T -o BatchMode=yes -o ConnectTimeout=10 win-build-builder 'whoami; hostname'
-
-# Run a PowerShell 7 command with explicit working directory and exit code
-ssh -T -o BatchMode=yes win-build-builder \
-  "Set-Location 'D:\Code\project' -ErrorAction Stop; python .\scripts\check.py; exit \$LASTEXITCODE"
-
-# Transfer files with scp
-scp -o BatchMode=yes win-workstation-builder:C:/path/to/log.txt /tmp/log.txt
-scp -o BatchMode=yes ./patch.diff win-build-builder:C:/Temp/patch.diff
+host=win-build-wsl
+remote run "$host" -- bash -c '
+  exec "$CHEZMOI_WINDOWS_PWSH" -NoProfile -NonInteractive \
+    -File "$CHEZMOI_WINDOWS_TOKEN_CHECK" -ExpectedSid "$CHEZMOI_WINDOWS_OWNER_SID"
+'
+remote put "$host" ./check.ps1 '/mnt/d/work/check.ps1'
+remote run "$host" --cwd /mnt/d/work -- bash -c '
+  script=$(wslpath -aw "$1") &&
+  exec "$CHEZMOI_WINDOWS_PWSH" -NoProfile -NonInteractive -File "$script" "${@:2}"
+' bash ./check.ps1 -Mode 'sample value'
 ```
 
-Operational notes for Windows SSH:
+Keep PowerShell logic and Windows CLI calls in the staged script. Pass Windows
+arguments and return the tool's exit code explicitly from PowerShell. For long
+builds, write output to a file on the Windows host and check process and
+artifact state before retrying after an SSH disconnect.
 
-- Use absolute Windows paths (e.g. `D:\Code\project`) and check
-  `~/.local/share/remote/hosts.md` or list directories rather than guessing.
-- Commands run in Session 0 (headless), not the interactive desktop session.
-  GUI launch, screenshots, and desktop input require a desktop-session runner
-  and are not available over plain SSH.
-- For long-running builds, redirect output to a log file on the Windows host.
-  After a disconnect or uncertain completion, inspect running processes, logs,
-  and artifacts before retrying a build or mutating operation.
-- Long-running GUI/client processes: start them and return; do not block the
-  conversation forever unless the user asked to wait.
+Native Windows SSH on `36000` uses Windows OpenSSH's configured default shell.
+Use direct `ssh -T` and SCP/SFTP for administration. The Unix `remote run` and
+stdout-mode `remote get` expect Bash and `cat`.
 
-## Joint-debug (联调) & Windows `cursor-agent`
+## Joint-debug (联调) and Windows agents
 
-When joint-debugging a client/server setup across Linux and Windows:
-
-| This Linux box | Windows (`win-workstation-*`) |
-|---|---|
-| Server, inference, tools that run here | Game client, editor, GPU, cooked/player build |
-| Orchestrate SSH / Windows `cursor-agent` | Execute in the client tree |
-
-- Do **not** spawn a Linux subagent against Windows paths — those files are not
-  on this disk.
-- Use direct SSH for file inspection, quick edits, log collection, scripts, and
-  builds.
-- Spawn **`cursor-agent` on Windows** as a remote subagent when the job needs a
-  coding agent inside the Windows client tree (hunting a crash, multi-file
-  client edits, scanning a Unity/UE project).
-
-`cursor-agent` is installed under `finkzhang`'s user profile, so invoke it via
-`win-workstation-admin`. Make the prompt self-contained: Goal, Location
-(Windows path), Constraints, and what to write back. Pass through any
-user-named model; otherwise pick by difficulty:
-
-| Job | `--model` |
-|---|---|
-| Mechanical: logs, one file, known repro | `composer-2.5-fast` |
-| Hard: multi-file, crash/shader, architecture | `cursor-grok-4.7` |
-
-Unsure and it will edit → `cursor-grok-4.7` (paid quota, slightly smarter;
-prefer **tclaude + hy4-flash** on the build machine first because it is free
-internally). Read-only → `composer-2.5-fast` + `--mode plan` (and state
-read-only in the prompt).
-
-```bash
-ssh -T -o BatchMode=yes win-workstation-admin \
-  "Set-Location '<client>'; cursor-agent -p --trust --yolo --approve-mcps --workspace '<client>' --model composer-2.5-fast --output-format text '…self-contained prompt…'"
-```
-
-- `-p` (`--print`) makes it return over SSH. `--trust --yolo --approve-mcps`
-  prevents it from blocking on an unclickable Windows permission UI.
-- If the prompt is large, `scp` a brief onto Windows and tell `cursor-agent` to
-  read that path. Capture stdout locally and summarize for the user.
-- If `cursor-agent` stalls on an approval dialog, bring the question to the
-  user; do not guess.
+Keep Linux servers and inference on their assigned host. Run Windows client,
+editor, GPU, and player-log tasks on `win-workstation-wsl`. For Windows agent
+work, stage a PowerShell script and a brief on the Windows host, read the
+brief with `Get-Content -Raw`, and invoke the selected agent with the explicit
+model. Check the user's requested model first, then follow the precedence
+above. A successful headless SSH command does not establish that a tool can
+launch a GUI or capture the desktop. Verify the required session for GUI work.
 
 ## Unix hosts (`remote` CLI)
 
@@ -275,5 +216,5 @@ requires local files.
 ## Prompting a sub-agent
 
 If you dispatch another agent, name the exact SSH alias (e.g.
-`win-build-builder` vs `win-workstation-admin`), the remote paths, the goal,
+`win-build-wsl` vs `win-workstation-admin`), the remote paths, the goal,
 constraints (e.g. read-only), and where to write the report on **this** host.
