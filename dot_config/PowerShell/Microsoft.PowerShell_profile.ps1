@@ -265,10 +265,23 @@ if (Get-Command zoxide -ErrorAction SilentlyContinue) {
 if (Get-Module -ListAvailable -Name scoop-completion) {
     Import-Module scoop-completion
 }
-if (Get-Command scoop-search -ErrorAction SilentlyContinue) {
+if (Get-Command scoop-search -ErrorAction SilentlyContinue -or
+    (Test-Path -LiteralPath "$env:SCOOP_HOME\apps\scoop-search\current\scoop-search.exe")) {
     if (-not (Test-Path variable:__PSH_SCOOP_HOOK)) {
-        . ([ScriptBlock]::Create((& scoop-search --hook | Out-String)))
-        Set-Variable -Name __PSH_SCOOP_HOOK -Value $true -Scope Global
+        # Scoop shims cross the `current` junction, which RedirectionGuard can
+        # refuse in interactive sessions ("Could not create process"). Prefer
+        # the real exe behind the junction; fall back to the shim.
+        $scoopSearchExe = "$env:SCOOP_HOME\apps\scoop-search\current\scoop-search.exe"
+        if (-not (Test-Path -LiteralPath $scoopSearchExe)) {
+            $scoopSearchExe = (Get-Command scoop-search -ErrorAction SilentlyContinue).Source
+        }
+        if ($scoopSearchExe) {
+            $hookOutput = & $scoopSearchExe --hook 2>$null | Out-String
+            if (-not [string]::IsNullOrWhiteSpace($hookOutput)) {
+                . ([ScriptBlock]::Create($hookOutput))
+            }
+            Set-Variable -Name __PSH_SCOOP_HOOK -Value $true -Scope Global
+        }
     }
 }
 

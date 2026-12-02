@@ -130,6 +130,33 @@ Set-PSReadLineKeyHandler -Key F1 `
 
 # PSFzf integration (mirrors dot_config/fzf/fzf_config.zsh)
 
+# Import PSFzf by absolute path. Get-Module -ListAvailable depends on
+# PSModulePath, which can lack scoop\modules in consoles started before it was
+# registered (then every Set-PSFzfOption below errors). Try known scoop paths
+# first, then fall back to module discovery.
+if (-not (Get-Command Set-PSFzfOption -ErrorAction SilentlyContinue)) {
+    $psfzfCandidates = @(
+        "$env:SCOOP_HOME\modules\PSFzf\PSFzf.psd1",
+        "$HOME\scoop\modules\PSFzf\PSFzf.psd1"
+    )
+    foreach ($psfzfModule in $psfzfCandidates) {
+        if ($psfzfModule -and (Test-Path -LiteralPath $psfzfModule)) {
+            Import-Module -Name $psfzfModule -ErrorAction SilentlyContinue
+            if (Get-Command Set-PSFzfOption -ErrorAction SilentlyContinue) { break }
+        }
+    }
+    if (-not (Get-Command Set-PSFzfOption -ErrorAction SilentlyContinue)) {
+        $psfzfFound = Get-Module -ListAvailable -Name PSFzf -ErrorAction SilentlyContinue |
+            Sort-Object Version -Descending | Select-Object -First 1
+        if ($psfzfFound) { Import-Module $psfzfFound.Path -ErrorAction SilentlyContinue }
+    }
+}
+# No-op fallback: keep the profile quiet on machines without PSFzf instead of
+# printing one "command not recognized" error per Set-PSFzfOption call.
+if (-not (Get-Command Set-PSFzfOption -ErrorAction SilentlyContinue)) {
+    function global:Set-PSFzfOption { param([Parameter(ValueFromRemainingArguments=$true)] $Rest) }
+}
+
 # Set-PSReadLineKeyHandler -Key Tab -ScriptBlock { Invoke-FzfTabCompletion }
 Set-PSReadlineKeyHandler -Key Tab -Function MenuComplete
 
