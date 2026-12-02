@@ -56,6 +56,16 @@ to copy and run.
 4. **Config changes that affect SSH itself** (sshd_config, DefaultShell,
    profile) must be validated (`sshd -t`) before restarting sshd, and verified
    with a fresh connection from this machine.
+5. **Agents run as the ordinary `finkzhang` login.** On the build machine use
+   `win-build-builder` (36001, finkzhang via per-user keys) for all
+   tclaude/tcodex work. Note: `win-build-admin` (36000) logs into the *same*
+   Windows account `finkzhang` (only the auth key/privilege source differs),
+   so both aliases share `C:\Users\finkzhang` — an agent installed under one
+   is visible under the other. Keep **one** install, in finkzhang's profile;
+   do not install a second agent copy under an admin-specific location. If a
+   task genuinely needs elevation, do it **manually over `win-build-admin`
+   SSH yourself** — do not run the agent with elevated privileges. Agent
+   output must be finkzhang-owned so later steps can use 36001.
 
 - **Windows headless builds:** prefer `win-build-builder` (older dedicated
   build machine) to avoid consuming `win-workstation` resources.
