@@ -61,3 +61,38 @@ map("n", "<leader>o", function() oil.toggle_float() end,
 -- vim-vinegar style: open parent dir in split
 map("n", "-", "<CMD>Oil<CR>",
     { desc = "Oil (parent dir)" })
+
+-- Terminal paste of a single file path in a directory view (normal mode) opens it.
+local normal_paste = vim.paste
+local chunks
+
+local function open_pasted_path(text)
+    text = text:gsub("\r?\n$", "")
+    if text == "" or text:find("%c") or text:find("://", 1, true) then
+        vim.notify("Paste a single file path", vim.log.levels.WARN)
+        return
+    end
+    local path = vim.fn.fnamemodify(text, ":p")
+    if vim.fn.filereadable(path) == 0 then
+        vim.notify("File not found: " .. text, vim.log.levels.WARN)
+        return
+    end
+    vim.cmd.edit({ args = { path }, magic = { file = false, bar = false } })
+end
+
+vim.paste = function(lines, phase)
+    if phase == -1 or phase == 1 then
+        local ft = vim.bo.filetype
+        chunks = (ft == "oil" or ft == "netrw") and vim.fn.mode() == "n" and {} or nil
+    end
+    if not chunks then
+        return normal_paste(lines, phase)
+    end
+    table.insert(chunks, table.concat(lines, "\n"))
+    if phase == -1 or phase == 3 then
+        local text = table.concat(chunks)
+        chunks = nil
+        open_pasted_path(text)
+    end
+    return true
+end
