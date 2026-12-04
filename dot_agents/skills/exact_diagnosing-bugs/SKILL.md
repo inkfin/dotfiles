@@ -1,6 +1,6 @@
 ---
 name: diagnosing-bugs
-description: Investigate software failures with an unclear cause, especially intermittent bugs, cross-component failures, and performance regressions. Use when the user requests this workflow or diagnosis needs a reproduction or targeted evidence. Handle straightforward errors directly.
+description: Deep-dive diagnosis for failures whose root cause stays unclear after an initial check or failed fix attempt, plus intermittent/flaky bugs, cross-component failures, and performance regressions that need measurement. Trigger automatically only for these cases, or when the user explicitly asks for structured diagnosis. Skip localized errors, stack traces that point directly to the cause, and bugs with an obvious fix — handle those directly without this workflow.
 ---
 
 # Diagnosing Bugs
