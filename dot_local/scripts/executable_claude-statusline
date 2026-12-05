@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Render Claude Code's status line in Tokyo Night style with Codex quota & session cost."""
+"""Render Claude Code's status line in Tokyo Night style with quota & session cost.
+
+personal (and server-personal): Codex 5h / 7d remaining, from the local Codex cache.
+work (and server-work): the Magpie allowance the current model spends. A failed
+or empty Magpie read falls back to the same Codex display.
+"""
 
 from datetime import datetime, timezone
 import json
@@ -10,6 +15,8 @@ from runpy import run_path
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 
 RESET = "\x1b[0m"
 BOLD = "\x1b[1m"
@@ -18,6 +25,7 @@ BOLD = "\x1b[1m"
 C_MODEL = 209     # warm terracotta/coral-orange (Claude accent)
 C_EFFORT = 215    # soft peach/amber
 C_CODEX = 79      # emerald teal (Codex accent for quota)
+C_MAGPIE = 117    # light blue (Magpie accent)
 C_FOLDER = 111    # tokyo night blue
 C_BRANCH = 176    # soft orchid/magenta
 C_SEP = 239       # subtle dark divider
@@ -29,6 +37,35 @@ C_CRIT = 203      # coral red
 
 EFFORTS = {"low": "lo", "medium": "med", "high": "hi", "xhigh": "xhi", "max": "max"}
 MAX_STALE_SECONDS = 1800
+MAGPIE_CACHE_SECONDS = 60
+MAGPIE_TIMEOUT = 0.8
+
+# Work profiles show Magpie balances. Personal keeps the Codex subscription view.
+# Unknown profile falls through to Codex so a missing chezmoi config still renders.
+WORK_PROFILES = {"work", "server-work"}
+MAGPIE_LABELS = {
+    "cursor": "Cursor",
+    "codex": "Codex",
+    "tencent": "Tencent",
+    "tencent-tclaude": "TClaude",
+    "agy-cli": "AGY",
+}
+# Magpie lists every window on an account. Summaries, money aside, and
+# Cursor's Grok Bot (a separate 7-day pool no model is attached to) are not
+# the allowance the current model spends.
+MAGPIE_SKIP_WINDOWS = {"total", "on-demand", "free credit", "grok bot"}
+# Team plan: Auto, Composer, Grok and Vega share the monthly "Cursor Models"
+# window. Everything else on the account shares "Other Models".
+CURSOR_OWN = (
+    "auto",
+    "composer",
+    "cursor-grok",
+    "cursor-small",
+    "cursor-fast",
+    "default",
+    "grok",
+    "vega",
+)
 
 
 def fg(code, text, bold=False):
@@ -120,7 +157,10 @@ def format_reset_time(ts, fallback):
 
 def format_quota(remaining_pct, time_label):
     color = C_CRIT if remaining_pct <= 15 else C_WARN if remaining_pct <= 40 else C_OK
-    return f"{fg(color, f'{remaining_pct:.0f}%', bold=True)} {fg(C_ICON, '↻')}{fg(C_MUTED, time_label)}"
+    text = f"{fg(color, f'{remaining_pct:.0f}%', bold=True)}"
+    if time_label:
+        text += f" {fg(C_ICON, '↻')}{fg(C_MUTED, time_label)}"
+    return text
 
 
 def model_rates(model_hint):
@@ -252,6 +292,185 @@ def read_codex_quota():
     return items or None
 
 
+def chezmoi_profile():
+    path = Path.home() / ".config/chezmoi/chezmoi.toml"
+    try:
+        text = path.read_text()
+    except OSError:
+        return ""
+    in_data = False
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            in_data = line == "[data]"
+            continue
+        if in_data and line.startswith("profile"):
+            _, _, value = line.partition("=")
+            return value.strip().strip("'\"")
+    return ""
+
+
+def magpie_base_and_key():
+    base = (os.environ.get("ANTHROPIC_BASE_URL") or "").rstrip("/")
+    key = os.environ.get("ANTHROPIC_AUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY") or ""
+    if not base or not key or "127.0.0.1" not in base and "localhost" not in base:
+        return "", ""
+    return base, key
+
+
+def magpie_cache_path():
+    return (
+        Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+        / "claude-statusline"
+        / "magpie-quotas.json"
+    )
+
+
+def load_magpie_cache():
+    try:
+        return json.loads(magpie_cache_path().read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_magpie_cache(payload):
+    path = magpie_cache_path()
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        pending = path.with_suffix(".tmp")
+        pending.write_text(json.dumps(payload))
+        pending.replace(path)
+    except OSError:
+        pass
+
+
+def fetch_magpie_quotas(base, key):
+    cache = load_magpie_cache()
+    now = time.time()
+    if now - cache.get("fetched_at", 0) < MAGPIE_CACHE_SECONDS and "data" in cache:
+        return cache.get("data") or []
+
+    request = urllib.request.Request(
+        base + "/v1/magpie/quotas",
+        headers={"Authorization": "Bearer " + key, "Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=MAGPIE_TIMEOUT) as response:
+            body = json.loads(response.read().decode("utf-8"))
+    except (OSError, urllib.error.URLError, ValueError, TimeoutError):
+        if now - cache.get("fetched_at", 0) < MAX_STALE_SECONDS:
+            return cache.get("data") or []
+        return None
+
+    data = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(data, list):
+        return None
+    save_magpie_cache({"fetched_at": now, "data": data})
+    return data
+
+
+def short_window_name(name):
+    key = (name or "").strip().lower()
+    if key in ("7 days", "7d", "weekly"):
+        return "7d"
+    if key in ("5 hours", "5h", "five hour"):
+        return "5h"
+    aliases = {
+        "cursor models": "models",
+        "other models": "other",
+    }
+    return aliases.get(key, short(name or "?", 10))
+
+
+def current_model_id(data):
+    return str(get_in(data, "model", "id") or "").strip()
+
+
+def quota_provider(model_id):
+    """Magpie account a model id spends, from its provider/model prefix."""
+    provider, _, _ = model_id.partition("/")
+    if provider in ("auto", "group"):
+        return "codex"
+    return provider
+
+
+def cursor_window_name(model_id):
+    """Which Cursor allowance this model spends. None if it isn't Cursor's."""
+    provider, _, name = model_id.partition("/")
+    if provider != "cursor" or not name:
+        return None
+    leaf = name.split("@", 1)[0].lower()
+    if leaf.startswith(CURSOR_OWN):
+        return "cursor models"
+    return "other models"
+
+
+def window_matches_model(window, model_id):
+    """True when this Magpie window is one the current model spends."""
+    name = (window.get("name") or "").strip().lower()
+    if not name or name in MAGPIE_SKIP_WINDOWS or window.get("text"):
+        return False
+    if quota_provider(model_id) == "cursor":
+        return name == cursor_window_name(model_id)
+    family = (window.get("family") or "").strip().lower()
+    if family:
+        leaf = model_id.partition("/")[2].lower()
+        return family in leaf or family in model_id.lower()
+    return True
+
+
+def format_magpie_window(window):
+    remaining = window.get("remaining")
+    if not number(remaining):
+        return ""
+    remaining = min(100, max(0, float(remaining)))
+    resets = parse_timestamp(window.get("resetsAt") or window.get("runsOutAt"))
+    label = format_reset_time(resets, "") if resets and resets > time.time() else ""
+    return f"{fg(C_MUTED, short_window_name(window.get('name')))} {format_quota(remaining, label)}"
+
+
+def format_model_quota(providers, model_id):
+    """The current model's windows only. Empty when that account has none."""
+    provider_id = quota_provider(model_id)
+    if not provider_id:
+        return ""
+    provider = next(
+        (item for item in providers if isinstance(item, dict) and item.get("provider") == provider_id),
+        None,
+    )
+    if provider is None or provider.get("error"):
+        return ""
+    windows = [
+        rendered
+        for window in provider.get("windows") or []
+        if isinstance(window, dict) and window_matches_model(window, model_id)
+        for rendered in [format_magpie_window(window)]
+        if rendered
+    ]
+    if not windows:
+        return ""
+    label = MAGPIE_LABELS.get(provider_id, short(provider.get("name") or provider_id, 10))
+    return f"{fg(C_MAGPIE, '◈')} {fg(C_MAGPIE, label)} {' '.join(windows)}"
+
+
+def read_quota_segment(data):
+    """Work: the current model's Magpie balance. Personal, or a miss: Codex."""
+    if chezmoi_profile() in WORK_PROFILES:
+        base, key = magpie_base_and_key()
+        if base and key:
+            providers = fetch_magpie_quotas(base, key)
+            if providers is not None:
+                rendered = format_model_quota(providers, current_model_id(data))
+                if rendered:
+                    return rendered
+    codex_items = read_codex_quota()
+    if codex_items:
+        return f"{fg(C_CODEX, '◎')} {(' ' + fg(C_SEP, '·') + ' ').join(codex_items)}"
+    return ""
+
+
 def render(data):
     # 1. Model + effort (Claude harness badge ✳)
     raw_name = get_in(data, "model", "display_name") or get_in(data, "model", "id") or "Claude"
@@ -306,10 +525,11 @@ def render(data):
         usage_items.append(format_cost(usd, estimated))
     parts.append(dot.join(usage_items))
 
-    # 4. Codex quota only (5h countdown · 7d actual reset time)
-    codex_items = read_codex_quota()
-    if codex_items:
-        parts.append(f"{fg(C_CODEX, '◎')} {dot.join(codex_items)}")
+    # 4. Quota: the current model's Magpie balance on work, Codex on personal.
+    # A Magpie miss (down, empty, or no window for this model) falls back to Codex.
+    quota = read_quota_segment(data)
+    if quota:
+        parts.append(quota)
 
     sep = f" {fg(C_SEP, '│')} "
     return sep.join(parts)
