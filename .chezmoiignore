@@ -104,7 +104,7 @@ AppData/
 # xclip shim: headless Linux servers + WSL only — GUI Linux/macOS/Windows
 # use the native clipboard (real xclip / wl-copy / pbcopy / PowerShell);
 # on WSL the shim itself routes to clip.exe, the native Windows clipboard.
-{{- if not (and (eq .chezmoi.os "linux") (or (hasPrefix "server" .profile) (env "WSL_DISTRO_NAME"))) }}
+{{- if not (and (eq .chezmoi.os "linux") (or (hasPrefix "server" .profile) (env "WSL_DISTRO_NAME") (contains "microsoft" (lower (dig "kernel" "osrelease" "" .chezmoi))))) }}
 .local/bin/xclip
 {{- end }}
 

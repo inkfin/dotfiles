@@ -3,7 +3,7 @@
 {{-   $envKind = "macos" -}}
 {{- else if eq .chezmoi.os "windows" -}}
 {{-   $envKind = "windows" -}}
-{{- else if env "WSL_DISTRO_NAME" -}}
+{{- else if or (env "WSL_DISTRO_NAME") (contains "microsoft" (lower (dig "kernel" "osrelease" "" .chezmoi))) -}}
 {{-   $envKind = "windows-wsl" -}}
 {{- else if hasPrefix "server" .profile -}}
 {{-   $envKind = "linux-server" -}}
