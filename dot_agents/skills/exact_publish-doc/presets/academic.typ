@@ -37,9 +37,9 @@
 
 #show heading: it => {
   set text(font: ("IBM Plex Sans", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei"), fill: rgb("#151412"))
-  v(0.7em, weak: true)
+  v(1.25em, weak: true)
   it
-  v(0.4em, weak: true)
+  v(0.65em, weak: true)
 }
 
 #show heading.where(level: 1): set text(size: 15pt, weight: "bold")
@@ -74,12 +74,14 @@
 )
 
 // Three-line academic table styling
+#show figure.where(kind: table): set figure.caption(position: top)
+#show table: it => block(width: 100%, above: 0.9em, below: 1.1em, it)
 #set table(
   stroke: (x, y) => (
     top: if y == 0 { 1.2pt + rgb("#222222") } else if y == 1 { 0.6pt + rgb("#666666") } else { none },
     bottom: 0.4pt + rgb("#e2ddd0"),
   ),
-  inset: (x: 8pt, y: 6pt),
+  inset: (x: 10pt, y: 6.5pt),
 )
 #show table.cell.where(y: 0): set text(
   font: ("IBM Plex Sans", "Noto Sans CJK SC", "PingFang SC"),
