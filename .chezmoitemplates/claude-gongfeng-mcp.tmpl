@@ -1,8 +1,8 @@
 {{- $current := fromJson (default "{}" .chezmoi.stdin) -}}
-{{- $runner := joinPath .chezmoi.homeDir ".local/share/tgit-mcp-server/credential-runner.mjs" -}}
-{{- $gongfeng := dict "type" "http" "url" (dig "mcpServers" "gongfeng" "url" "https://prod.mcp.it.woa.com/gongfeng/api/mcp/mcp" $current) -}}
-{{- if stat $runner -}}
-{{-   $gongfeng = dict "type" "stdio" "command" "node" "args" (list $runner) "env" (dict) -}}
+{{- $prev := dig "mcpServers" "gongfeng" (dict) $current -}}
+{{- $gongfeng := dict "type" "http" "url" "https://prod.mcp.it.woa.com/gongfeng/api/mcp/mcp" -}}
+{{- if hasKey $prev "headers" -}}
+{{-   $_ := set $gongfeng "headers" (index $prev "headers") -}}
 {{- end -}}
 {{- $merged := setValueAtPath (list "mcpServers" "gongfeng") $gongfeng (deepCopy $current) -}}
 {{- if deepEqual $current $merged -}}
