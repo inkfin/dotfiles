@@ -23,6 +23,7 @@ Adopt a **skeptical** stance: assume every existing rule, skill, and script has 
 - Recent git commits and diffs in the scoped repo(s).
 - Recent session history / recurring prompts / repeated manual corrections.
 - Current skills, configs, and scripts: look for overlap, dead paths, version drift, or workarounds for bugs that no longer exist.
+- Chezmoi `remove_*` placeholders (including retired skill removals): check `git log -1 --format=%ci` and flag any older than 3 months for cleanup once active machines have synced.
 - If bounded external check was requested: verify latest versions / breaking changes / new capabilities strictly within the named topics.
 
 ## Step 3: Classify Every Finding by Boundary

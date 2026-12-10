@@ -201,6 +201,8 @@ Two ways to clean up a leftover target:
    Attributes are *not* inherited by the placeholder: removing a dotfile needs
    `remove_dot_Brewfile` (target `~/.Brewfile`), not `remove_Brewfile` (target
    `~/Brewfile` — silently matches nothing). Verify with `chezmoi diff`.
+   Retire `remove_*` placeholders after ~3 months once all active machines have
+   applied, so they do not accumulate indefinitely.
 2. **Migration changelog** — for complex changes (config content migration,
    per-environment adjustments, moving state around), record a
    `changelogs/YYYY-MM-DD-<slug>.md` entry and apply it via the

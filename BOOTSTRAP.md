@@ -56,7 +56,7 @@
 | --- | --- | --- |
 | Claude Code (`claude`) | All | Official installer (`claude.ai/install.sh` / `.ps1`) |
 | Antigravity CLI (`agy`) | All | Official installer → `~/.local/bin/agy` |
-| Codex (`codex`) *(occasional)* | All | Official installer / `brew` |
+| Codex (`codex`) | All | Official installer / `brew` |
 | `tclaude`, `tcodex`, `wecom-cli` | **Work only** | Internal npm registry (`@tencent/tclaude`, `@tencent/tcodex`, `@wecom/cli`) |
 | `tgit-mcp-server` (gongfeng MCP) | **Work only** | `~/.local/share/tgit-mcp-server/credential-runner.mjs` |
 | **Magpie gateway** *(optional)* | **Work**: point to devcloud (`~/.local/scripts/magpie-claude-setup --gateway-url http://ink.devcloud.woa.com:3425`) or run locally.<br>**Personal**: not required by default (uses DeepSeek API, Codex subscription, or AGY directly). | `~/.local/scripts/magpie-claude-setup` |
@@ -64,5 +64,5 @@
 ## 7. Post-Install Machine Steps
 
 1. Fill in `~/.agents/host.md` with local workspace paths, gateways, and host quirks.
-2. Clone memory repos (`WorkNotes` and `Notes`) per `~/.agents/AGENTS.md`.
+2. Clone a single global copy of `~/WorkNotes` and `~/Notes` per `~/.agents/AGENTS.md` (do not duplicate per workspace).
 3. On Windows WSL: run `dot_local/scripts/executable_setup-wsl-ssh.ps1` / `executable_start-wsl-sshd.sh` per `dot_agents/skills/exact_remote/references/wsl-ssh.md`.
