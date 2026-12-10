@@ -23,6 +23,7 @@ import getpass
 import json
 import os
 import platform
+import re
 import secrets
 import shutil
 import socket
@@ -38,7 +39,10 @@ from pathlib import Path
 DEFAULT_IMAGE = "ghcr.io/yetone/magpie:0.1.5583"
 DEFAULT_GATEWAY_PORT = 3425
 DEFAULT_WEB_PORT = 3430
-DEFAULT_MAX_COMPACT_WINDOW = 300000
+DEFAULT_COMPACT_WINDOW = 300000
+DEFAULT_GPT_COMPACT_WINDOW = 400000
+
+EXPLICIT_WINDOW_RE = re.compile(r"(?:@|-|\[)(\d+(?:\.\d+)?)(k|m)(?:\]|$)", re.IGNORECASE)
 
 DEFAULT_MODEL_PREFS = [
     "codex/gpt-6.2-sol",
@@ -329,11 +333,51 @@ def pick_model(
     return available[0]
 
 
+def parse_explicit_window(model_id: str) -> int | None:
+    """Parse explicit context tags like @300k, @1m, -1m, [1m] in a model ID."""
+    match = EXPLICIT_WINDOW_RE.search(model_id)
+    if not match:
+        return None
+    value = float(match.group(1))
+    unit = match.group(2).lower()
+    return int(value * (1_000_000 if unit == "m" else 1_000))
+
+
+def compute_compact_window(
+    model_id: str,
+    ctx: int | None,
+    default_cap: int,
+    gpt_cap: int,
+) -> int | None:
+    """Resolve a sensible autoCompactWindow from Magpie metadata and model naming.
+
+    - Explicit suffix (@300k, @500k, @1m, -1m, [1m]): honor Magpie's context_window (or parsed tag).
+    - GPT models without explicit suffix: cap at gpt_cap (default 400k), never exceeding ctx.
+    - Other unlabeled models: keep ctx when <= 400k (e.g. 200k/256k/400k); cap 1M+ at default_cap (default 300k).
+    """
+    valid_ctx = ctx if isinstance(ctx, int) and ctx > 0 else None
+    explicit = parse_explicit_window(model_id)
+    if explicit is not None:
+        return valid_ctx or explicit
+
+    if valid_ctx is None:
+        return None
+
+    name_part = model_id.split("/", 1)[-1].lower()
+    if "gpt-" in name_part or name_part.startswith("gpt"):
+        return min(valid_ctx, gpt_cap) if gpt_cap > 0 else valid_ctx
+
+    if valid_ctx <= 400_000:
+        return valid_ctx
+    return min(valid_ctx, default_cap) if default_cap > 0 else valid_ctx
+
+
 def build_picker_and_settings(
     models: list[dict],
     current: dict,
-    max_compact_window: int,
-    clamp_existing: bool,
+    default_compact_window: int,
+    gpt_compact_window: int,
+    sync_compact_windows: bool,
 ) -> tuple[list[dict], dict]:
     old_options = {
         str(item.get("model", "")): item
@@ -360,16 +404,11 @@ def build_picker_and_settings(
 
         ctx = m.get("context_window")
         cur_ms = dict(model_settings.get(mid) or {})
-        target_win = ctx if isinstance(ctx, int) and ctx > 0 else None
-        if target_win and max_compact_window > 0:
-            target_win = min(target_win, max_compact_window)
+        target_win = compute_compact_window(mid, ctx, default_compact_window, gpt_compact_window)
 
         existing_win = cur_ms.get("autoCompactWindow")
-        if existing_win is None or existing_win == "auto":
-            if target_win:
-                cur_ms["autoCompactWindow"] = target_win
-        elif clamp_existing and isinstance(existing_win, int) and max_compact_window > 0 and existing_win > max_compact_window:
-            cur_ms["autoCompactWindow"] = max_compact_window
+        if target_win is not None and (sync_compact_windows or existing_win is None or existing_win == "auto"):
+            cur_ms["autoCompactWindow"] = target_win
 
         if cur_ms:
             model_settings[mid] = cur_ms
@@ -434,15 +473,21 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--haiku", default=None, help="Override ANTHROPIC_DEFAULT_HAIKU_MODEL.")
     parser.add_argument("--opus", default=None, help="Override ANTHROPIC_DEFAULT_OPUS_MODEL.")
     parser.add_argument(
-        "--max-compact-window",
+        "--default-compact-window",
         type=int,
-        default=DEFAULT_MAX_COMPACT_WINDOW,
-        help=f"Cap autoCompactWindow for new/auto models (default: {DEFAULT_MAX_COMPACT_WINDOW}; 0 = use raw context_window).",
+        default=DEFAULT_COMPACT_WINDOW,
+        help=f"Cap autoCompactWindow for unlabeled 1M+ non-GPT models (default: {DEFAULT_COMPACT_WINDOW}; 0 = raw context_window).",
     )
     parser.add_argument(
-        "--clamp-existing",
+        "--gpt-compact-window",
+        type=int,
+        default=DEFAULT_GPT_COMPACT_WINDOW,
+        help=f"Initial autoCompactWindow cap for unlabeled GPT models (default: {DEFAULT_GPT_COMPACT_WINDOW}; 0 = raw context_window).",
+    )
+    parser.add_argument(
+        "--sync-compact-windows",
         action="store_true",
-        help="Also clamp existing modelSettings.autoCompactWindow entries above --max-compact-window.",
+        help="Recompute autoCompactWindow for all models (overwriting existing values, preserving effortLevel).",
     )
     parser.add_argument(
         "--sync-cursor",
@@ -486,8 +531,9 @@ def main() -> int:
     options, model_settings = build_picker_and_settings(
         models,
         current,
-        max_compact_window=args.max_compact_window,
-        clamp_existing=args.clamp_existing,
+        default_compact_window=args.default_compact_window,
+        gpt_compact_window=args.gpt_compact_window,
+        sync_compact_windows=args.sync_compact_windows,
     )
 
     updated = json.loads(json.dumps(current))
