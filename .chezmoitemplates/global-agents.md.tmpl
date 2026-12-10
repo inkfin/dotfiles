@@ -1,0 +1,42 @@
+{{- $isWork := hasSuffix "work" .profile -}}
+{{- $envKind := "linux" -}}
+{{- if eq .chezmoi.os "darwin" -}}
+{{-   $envKind = "macos" -}}
+{{- else if eq .chezmoi.os "windows" -}}
+{{-   $envKind = "windows" -}}
+{{- else if env "WSL_DISTRO_NAME" -}}
+{{-   $envKind = "windows-wsl" -}}
+{{- else if hasPrefix "server" .profile -}}
+{{-   $envKind = "linux-server" -}}
+{{- end -}}
+# Global Context ({{ .profile }} · {{ $envKind }})
+
+> Source: `~/.local/share/chezmoi/.chezmoitemplates/global-agents.md.tmpl`
+
+## Routing
+
+| Need | Location | Notes |
+| --- | --- | --- |
+| Local machine paths, gateways, quirks | `~/.agents/host.md` | Untracked, machine-local. Read & update freely. |
+| Global harness, skills, dotfiles, fresh-machine setup | `~/.local/share/chezmoi` | See `AGENTS.md` and `BOOTSTRAP.md`. |
+{{- if $isWork }}
+| Work memory & task hub | `~/WorkNotes` (`git@git.woa.com:finkzhang/WorkNotes.git`) | Follow `~/WorkNotes/AGENTS.md`. |
+{{- else }}
+| Personal memory & logs | `~/WorkNotes` (`git@github.com:inkfin/WorkNotes.git`) | — |
+{{- end }}
+| Learning notes | `~/Notes` (`git@github.com:inkfin/Notes.git`) | **Study only.** Never put work code, internal URLs, or sensitive data here. |
+{{- if and $isWork (eq .chezmoi.os "linux") }}
+| DevCloud workspace map | `/data/workspace/AGENTS.md` | Local repo routing. |
+{{- end }}
+
+Repo-local `AGENTS.md` / `CLAUDE.md` and skills override this file.
+
+## Preferences & Conventions
+
+- **Language**: Chinese for conversation; English for code, comments, identifiers, and commit messages.
+- **Commits**: Conventional Commits style (`<type>(<scope>): <subject>`). Never add `Co-Authored-By` or AI contributor trailers.
+- **Docs**:
+  - *For humans*: assume an undergraduate-level reader — explain clearly, avoid unexplained jargon/acronyms, include diagrams or visuals where helpful.
+  - *For agents*: keep to routing and index pointers; omit code details that can be read directly.
+- **Code comments**: English, concise (multi-line allowed), placed at file header summaries and key decision points for human readers.
+- **Environment**: Primary editor is Neovim (`nvim.mini`). Dotfiles target `macos`, `linux-server`, `windows`, and `windows-wsl`.

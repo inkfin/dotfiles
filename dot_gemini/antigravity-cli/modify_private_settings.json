@@ -1,7 +1,18 @@
 {{- /* chezmoi:modify-template */ -}}
 {{- $current := fromJson (default "{}" .chezmoi.stdin) -}}
-{{- $statusLine := dict "type" "command" "enabled" true "command" `python3 -I "$HOME/.local/scripts/agy-statusline"` -}}
-{{- $merged := mergeOverwrite (deepCopy $current) (dict "statusLine" $statusLine) -}}
+{{- $managed := dict
+      "allowNonWorkspaceAccess" true
+      "altScreenMode" "always"
+      "artifactReviewPolicy" "agent-decides"
+      "colorScheme" "tokyo night"
+      "showFeedbackSurvey" false
+      "toolPermission" "always-proceed"
+      "statusLine" (dict
+        "type" "command"
+        "enabled" true
+        "command" `python3 -I "$HOME/.local/scripts/agy-statusline"`
+      ) -}}
+{{- $merged := mergeOverwrite (deepCopy $current) $managed -}}
 {{- if deepEqual $current $merged -}}
 {{- .chezmoi.stdin -}}
 {{- else -}}

@@ -1,0 +1,34 @@
+{{- $envKind := "linux" -}}
+{{- if eq .chezmoi.os "darwin" -}}
+{{-   $envKind = "macos" -}}
+{{- else if eq .chezmoi.os "windows" -}}
+{{-   $envKind = "windows" -}}
+{{- else if env "WSL_DISTRO_NAME" -}}
+{{-   $envKind = "windows-wsl" -}}
+{{- else if hasPrefix "server" .profile -}}
+{{-   $envKind = "linux-server" -}}
+{{- end -}}
+# Host Context ({{ .chezmoi.hostname }})
+
+> Machine-local file created once by chezmoi (`create_`). Not tracked in git — edit freely.
+
+## Machine
+
+- **Hostname**: `{{ .chezmoi.hostname }}`
+- **Environment**: `{{ $envKind }}` (`{{ .chezmoi.os }}/{{ .chezmoi.arch }}`)
+- **Profile**: `{{ .profile }}`
+
+## Workspace & Repo Router
+
+<!-- Record local paths for frequently used repos on this machine -->
+- Chezmoi: `{{ .chezmoi.sourceDir }}`
+- WorkNotes: `{{ joinPath .chezmoi.homeDir "WorkNotes" }}`
+- Learning Notes: `{{ joinPath .chezmoi.homeDir "Notes" }}`
+
+## Local Gateways & Services
+
+<!-- e.g., Magpie local vs remote URL, SSH tunnels, proxies -->
+
+## Machine Quirks (怪脾气)
+
+<!-- Record OS/WSL/network/GPU/tool quirks discovered on this machine -->

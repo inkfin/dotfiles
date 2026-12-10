@@ -1,0 +1,20 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- $current := fromToml (default "" .chezmoi.stdin) -}}
+{{- $managed := dict
+      "approval_policy" "never"
+      "sandbox_mode" "danger-full-access"
+      "approvals_reviewer" "user"
+      "features" (dict
+        "hooks" true
+        "daemon_auto_start" true
+      ) -}}
+{{- if hasSuffix "work" .profile -}}
+{{-   $runner := joinPath .chezmoi.homeDir ".local/share/tgit-mcp-server/credential-runner.mjs" -}}
+{{-   $managed = setValueAtPath (list "mcp_servers" "gongfeng") (dict "command" "node" "args" (list $runner)) $managed -}}
+{{- end -}}
+{{- $merged := mergeOverwrite (deepCopy $current) $managed -}}
+{{- if deepEqual $current $merged -}}
+{{- .chezmoi.stdin -}}
+{{- else -}}
+{{- $merged | toToml -}}
+{{- end -}}

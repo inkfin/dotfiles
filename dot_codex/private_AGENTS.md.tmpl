@@ -1,0 +1,9 @@
+{{- includeTemplate "global-agents.md.tmpl" . -}}
+{{- if hasSuffix "work" .profile }}
+
+## Video bug analysis
+
+In the main Codex thread only, when the user asks to inspect the contents of a supplied video for bug localization, visual regression, or before/after comparison, delegate the visual analysis to the `venus_vlm` subagent. Pass the video path or storage reference, the expected behavior, and any model or time range the user specified. Wait for the subagent's findings before answering. If delegation is unavailable, use the `venus-video` MCP tool directly. Use the main session's selected model for the conversation and synthesis.
+
+If you are a subagent handling a delegated video task, call the MCP tool directly and return your findings to the parent. Do not delegate it again.
+{{- end }}
