@@ -38,6 +38,7 @@ source_if_readable "$ZSHCONF_HOME/plugins.zsh"
 source_if_readable "$ZSHCONF_HOME/custom.zsh"
 source_if_readable "$ZSHCONF_HOME/dev.zsh"
 source_if_readable "$ZSHCONF_HOME/local.zsh"
+source_if_readable "$ZSHCONF_HOME/op.zsh"
 
 {{ if eq .chezmoi.os "darwin" -}}
 export SSH_AUTH_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"

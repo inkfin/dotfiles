@@ -93,6 +93,7 @@ AppData/
 !.local/scripts/claude-statusline
 !.local/scripts/herdr-split-open*
 !.local/scripts/magpie-claude-setup*
+!.local/scripts/op-env*
 !.local/scripts/*.bat
 !.local/scripts/*.ps1
 !.local/scripts/start-wsl-sshd.sh

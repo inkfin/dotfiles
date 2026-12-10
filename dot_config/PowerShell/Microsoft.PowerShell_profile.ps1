@@ -282,3 +282,7 @@ if ($scoopSearchExe -and -not (Test-Path variable:__PSH_SCOOP_HOOK)) {
 # Machine-specific local overrides
 $localScript = Join-Path $PSScriptRoot "Local.ps1"
 if (Test-Path $localScript) { . $localScript }
+
+# 1Password (`op-env sync`) default secret fallback (only fills unset env vars)
+$opSecretsCache = Join-Path $HOME ".cache\op-env\secrets.ps1"
+if (Test-Path -LiteralPath $opSecretsCache) { . $opSecretsCache }
