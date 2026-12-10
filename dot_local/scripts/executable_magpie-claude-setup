@@ -1,0 +1,494 @@
+#!/usr/bin/env python3
+"""Start/connect a Magpie gateway and sync its models & aliases into Claude Code.
+
+Standalone script (not part of chezmoi run_once init). Works on Linux, macOS,
+and Windows using only the Python standard library.
+
+Examples:
+  # Local Magpie (reuse running gateway, or start via native magpie / Docker)
+  magpie-claude-setup
+
+  # Connect to a remote Magpie gateway (e.g. devcloud or SSH-forwarded port)
+  magpie-claude-setup --gateway-url http://ink.devcloud.woa.com:3425 --token <key>
+
+  # Preview changes without modifying ~/.claude/settings.json
+  magpie-claude-setup --dry-run
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import getpass
+import json
+import os
+import platform
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+DEFAULT_IMAGE = "ghcr.io/yetone/magpie:0.1.5583"
+DEFAULT_GATEWAY_PORT = 3425
+DEFAULT_WEB_PORT = 3430
+
+DEFAULT_MODEL_PREFS = [
+    "codex/gpt-6.2-sol",
+    "codex/gpt-6.1-sol",
+    "cursor/claude-sonnet-5-5@300k",
+    "tencent/claude-sonnet-5.5",
+]
+SONNET_PREFS = [
+    "tencent/claude-sonnet-5.5",
+    "cursor/claude-sonnet-5-5@300k",
+    "codex/gpt-6.2-sol",
+    "codex/gpt-6.1-sol",
+]
+HAIKU_PREFS = [
+    "tencent/claude-sonnet-5.5",
+    "tencent/gemini-3.5-flash",
+    "cursor/claude-haiku-5-5@300k",
+    "cursor/gemini-3.5-flash",
+]
+OPUS_PREFS = [
+    "tencent/claude-opus-5.5",
+    "cursor/claude-opus-5-5@300k",
+    "codex/gpt-6.2-sol",
+    "codex/gpt-6.1-sol",
+]
+
+
+def is_windows() -> bool:
+    return os.name == "nt"
+
+
+def chmod_600(path: Path) -> None:
+    if not is_windows():
+        os.chmod(path, 0o600)
+
+
+def magpie_data_dir() -> Path:
+    return Path.home() / ".local" / "share" / "magpie"
+
+
+def claude_settings_path() -> Path:
+    cfg_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(cfg_dir) if cfg_dir else Path.home() / ".claude") / "settings.json"
+
+
+def tcp_reachable(url: str, timeout: float = 1.5) -> bool:
+    parsed = urllib.parse.urlparse(url)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def wait_for_gateway(url: str, timeout_sec: int = 30) -> bool:
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        if tcp_reachable(url, timeout=1.0):
+            return True
+        time.sleep(1.0)
+    return False
+
+
+def write_compose_files(
+    data_dir: Path,
+    image: str,
+    gateway_port: int,
+    web_port: int,
+    bind_lan: bool,
+    dry_run: bool,
+) -> None:
+    env_file = data_dir / ".env"
+    compose_file = data_dir / "compose.yaml"
+    config_dir = data_dir / "config"
+
+    if not dry_run:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        config_dir.mkdir(parents=True, exist_ok=True)
+        if not is_windows():
+            os.chmod(data_dir, 0o700)
+
+    if not env_file.exists():
+        web_key = secrets.token_urlsafe(24)
+        print(f"Creating {env_file} with a new MAGPIE_WEB_KEY")
+        if not dry_run:
+            env_file.write_text(f"MAGPIE_WEB_KEY={web_key}\n", encoding="utf-8")
+            chmod_600(env_file)
+
+    if not compose_file.exists():
+        gw_bind = f"0.0.0.0:{gateway_port}:3425" if bind_lan else f"127.0.0.1:{gateway_port}:3425"
+        web_bind = f"0.0.0.0:{web_port}:3430" if bind_lan else f"127.0.0.1:{web_port}:3430"
+        web_url = f"http://127.0.0.1:{web_port}"
+        public_url = f"http://127.0.0.1:{gateway_port}"
+        volumes = [f"      - {config_dir.as_posix()}:/config"]
+
+        # Optional local work plugin & codex mounts if present on this host
+        tencent_plugin = Path("/data/workspace/toolings/magpie-tencent-plugin")
+        if tencent_plugin.is_dir():
+            volumes.append(f"      - {tencent_plugin.as_posix()}:/opt/magpie-tencent-plugin:ro")
+        local_codex = Path.home() / ".local" / "bin" / "codex"
+        if local_codex.is_file():
+            volumes.append(f"      - {local_codex.as_posix()}:/usr/local/bin/codex:ro")
+
+        compose = "\n".join([
+            "services:",
+            "  magpie:",
+            f"    image: {image}",
+            "    container_name: magpie",
+            "    restart: unless-stopped",
+            "    logging:",
+            "      driver: none",
+            "    ports:",
+            f"      - {gw_bind}",
+            f"      - {web_bind}",
+            "    environment:",
+            "      MAGPIE_WEB_KEY: ${MAGPIE_WEB_KEY:?MAGPIE_WEB_KEY must be set}",
+            f"      MAGPIE_WEB_URL: {web_url}",
+            f"      MAGPIE_PUBLIC_URL: {public_url}",
+            "    volumes:",
+            *volumes,
+            "    command:",
+            "      - web",
+            "      - --addr",
+            "      - 0.0.0.0:3430",
+            "      - --no-open",
+            "",
+        ])
+        print(f"Creating {compose_file}")
+        if not dry_run:
+            compose_file.write_text(compose, encoding="utf-8")
+            chmod_600(compose_file)
+    else:
+        print(f"Reusing existing {compose_file}")
+
+
+def ensure_local_magpie(args: argparse.Namespace, gateway_url: str) -> None:
+    if tcp_reachable(gateway_url):
+        print(f"Local Magpie gateway already reachable at {gateway_url}")
+        return
+
+    native_magpie = shutil.which("magpie")
+    if native_magpie and not args.prefer_docker:
+        print(f"Found native magpie binary at {native_magpie}")
+        if args.dry_run:
+            print(f"[dry-run] Would launch: {native_magpie} web --addr 127.0.0.1:{args.web_port} --no-open")
+            return
+        cmd = [native_magpie, "web", "--addr", f"127.0.0.1:{args.web_port}", "--no-open"]
+        kwargs: dict = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+        }
+        if is_windows():
+            kwargs["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            kwargs["start_new_session"] = True
+        subprocess.Popen(cmd, **kwargs)
+        if not wait_for_gateway(gateway_url, timeout_sec=25):
+            raise SystemExit(
+                f"Started native magpie, but {gateway_url} did not become reachable in 25s.\n"
+                "Open the Magpie app or run `magpie web` manually to inspect logs."
+            )
+        print(f"Native Magpie gateway is up at {gateway_url}")
+        return
+
+    docker = shutil.which("docker")
+    if docker:
+        data_dir = magpie_data_dir()
+        write_compose_files(
+            data_dir=data_dir,
+            image=args.image,
+            gateway_port=args.gateway_port,
+            web_port=args.web_port,
+            bind_lan=args.bind_lan,
+            dry_run=args.dry_run,
+        )
+        if args.dry_run:
+            print(f"[dry-run] Would run: docker compose -f {data_dir / 'compose.yaml'} up -d")
+            return
+        subprocess.run(
+            [docker, "compose", "-f", str(data_dir / "compose.yaml"), "up", "-d"],
+            check=True,
+        )
+        if not wait_for_gateway(gateway_url, timeout_sec=35):
+            raise SystemExit(
+                f"Container started, but {gateway_url} did not become reachable in 35s.\n"
+                "Check with: docker logs magpie"
+            )
+        print(f"Docker Magpie gateway is up at {gateway_url}")
+        return
+
+    raise SystemExit(
+        f"No running Magpie at {gateway_url}, and neither `magpie` nor `docker` is on PATH.\n"
+        "Either:\n"
+        "  1. Install Magpie / Docker locally and re-run, or\n"
+        "  2. Connect to a remote Magpie gateway: magpie-claude-setup --gateway-url http://<host>:3425"
+    )
+
+
+def maybe_sync_cursor_bundle(args: argparse.Namespace) -> None:
+    if not args.sync_cursor:
+        return
+    bundle_dir = Path(args.cursor_bundle_dir).expanduser() if args.cursor_bundle_dir else (
+        Path.home() / "WorkNotes" / "environment" / "magpie"
+    )
+    apply_py = bundle_dir / "apply.py"
+    if not apply_py.is_file():
+        print(f"Skipping --sync-cursor: {apply_py} not found")
+        return
+    cmd = [sys.executable, str(apply_py), "--skip-claude"]
+    if args.dry_run:
+        cmd.append("--dry-run")
+    print(f"Running Cursor model split: {' '.join(cmd)}")
+    subprocess.run(cmd, check=True)
+
+
+def resolve_token(args: argparse.Namespace, gateway_url: str, current_settings: dict) -> str:
+    if args.token:
+        return args.token.strip()
+    for env_name in ("MAGPIE_GATEWAY_KEY", "MAGPIE_API_KEY"):
+        val = os.environ.get(env_name, "").strip()
+        if val:
+            return val
+    cur_env = current_settings.get("env") or {}
+    cur_base = str(cur_env.get("ANTHROPIC_BASE_URL") or "").rstrip("/")
+    cur_token = str(cur_env.get("ANTHROPIC_AUTH_TOKEN") or "").strip()
+    if cur_token and cur_base == gateway_url.rstrip("/"):
+        return cur_token
+    key_file = magpie_data_dir() / "agent-gateway-key.txt"
+    if key_file.is_file():
+        val = key_file.read_text(encoding="utf-8").strip()
+        if val:
+            return val
+    if sys.stdin.isatty():
+        val = getpass.getpass(f"Magpie gateway API key for {gateway_url}: ").strip()
+        if val:
+            return val
+    raise SystemExit(
+        "Missing Magpie gateway token. Provide it via --token, MAGPIE_GATEWAY_KEY, "
+        f"or save it to {key_file}."
+    )
+
+
+def fetch_models(gateway_url: str, token: str) -> list[dict]:
+    url = f"{gateway_url.rstrip('/')}/v1/models?limit=500"
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            payload = json.load(resp)
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise SystemExit(f"Gateway rejected token (HTTP {exc.code}) at {url}")
+        raise SystemExit(f"Gateway returned HTTP {exc.code} at {url}")
+    except urllib.error.URLError as exc:
+        raise SystemExit(f"Failed to reach Magpie gateway at {url}: {exc.reason}")
+
+    models = payload.get("data") or []
+    if not models:
+        web_hint = ""
+        web_url_file = magpie_data_dir() / "web-url.txt"
+        if web_url_file.is_file():
+            web_hint = f" ({web_url_file.read_text(encoding='utf-8').strip()})"
+        raise SystemExit(
+            f"Magpie at {gateway_url} returned 0 models. "
+            f"Sign in to at least one provider in the Magpie UI{web_hint} and re-run."
+        )
+    return models
+
+
+def pick_model(
+    override: str | None,
+    existing: str | None,
+    preferences: list[str],
+    available: list[str],
+) -> str:
+    avail_set = set(available)
+    if override:
+        if override not in avail_set:
+            print(f"Warning: requested model '{override}' is not in gateway catalog; setting anyway", file=sys.stderr)
+        return override
+    if existing and existing in avail_set:
+        return existing
+    for candidate in preferences:
+        if candidate in avail_set:
+            return candidate
+    return available[0]
+
+
+def build_picker_and_settings(models: list[dict], current: dict) -> tuple[list[dict], dict]:
+    old_options = {
+        str(item.get("model", "")): item
+        for item in (current.get("modelPicker") or {}).get("options") or []
+        if isinstance(item, dict) and item.get("model")
+    }
+    old_settings = dict(current.get("modelSettings") or {})
+
+    options: list[dict] = []
+    model_settings: dict = dict(old_settings)
+
+    for m in models:
+        mid = str(m["id"])
+        label = str(m.get("magpie_label") or m.get("display_name") or mid)
+        entry: dict = {
+            "model": mid,
+            "label": label,
+            "description": mid,
+        }
+        prev = old_options.get(mid)
+        if prev and prev.get("behavesAs"):
+            entry["behavesAs"] = prev["behavesAs"]
+        options.append(entry)
+
+        ctx = m.get("context_window")
+        cur_ms = dict(model_settings.get(mid) or {})
+        if isinstance(ctx, int) and ctx > 0 and "autoCompactWindow" not in cur_ms:
+            cur_ms["autoCompactWindow"] = ctx
+        if cur_ms:
+            model_settings[mid] = cur_ms
+
+    return options, model_settings
+
+
+def write_claude_settings(settings_path: Path, updated: dict, dry_run: bool) -> Path | None:
+    if dry_run:
+        return None
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    backup: Path | None = None
+    if settings_path.exists():
+        stamp = datetime.datetime.now().strftime("%Y%m%dT%H%M%S")
+        backup_dir = settings_path.parent / "backups"
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        backup = backup_dir / f"settings.before-magpie-setup-{stamp}.json"
+        shutil.copy2(settings_path, backup)
+        chmod_600(backup)
+
+    content = json.dumps(updated, ensure_ascii=False, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=".settings.", suffix=".tmp", dir=settings_path.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        chmod_600(tmp_path)
+        os.replace(tmp_path, settings_path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+    return backup
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Start/connect Magpie and configure Claude Code models & aliases."
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("auto", "local", "remote"),
+        default="auto",
+        help="local: ensure local Magpie is running; remote: connect to --gateway-url only; auto: remote if --gateway-url is given, else local.",
+    )
+    parser.add_argument(
+        "--gateway-url",
+        default=None,
+        help="Magpie OpenAI/Anthropic gateway URL (default: http://127.0.0.1:<gateway-port>).",
+    )
+    parser.add_argument("--gateway-port", type=int, default=DEFAULT_GATEWAY_PORT)
+    parser.add_argument("--web-port", type=int, default=DEFAULT_WEB_PORT)
+    parser.add_argument(
+        "--bind-lan",
+        action="store_true",
+        help="When generating a new Docker compose.yaml, bind ports on 0.0.0.0 for LAN/remote access.",
+    )
+    parser.add_argument("--image", default=DEFAULT_IMAGE, help="Docker image when generating compose.yaml.")
+    parser.add_argument("--prefer-docker", action="store_true", help="Prefer Docker even if native `magpie` is on PATH.")
+    parser.add_argument("--token", default=None, help="Magpie gateway API key.")
+    parser.add_argument("--default-model", default=None, help="Override Claude Code default `model`.")
+    parser.add_argument("--sonnet", default=None, help="Override ANTHROPIC_DEFAULT_SONNET_MODEL.")
+    parser.add_argument("--haiku", default=None, help="Override ANTHROPIC_DEFAULT_HAIKU_MODEL.")
+    parser.add_argument("--opus", default=None, help="Override ANTHROPIC_DEFAULT_OPUS_MODEL.")
+    parser.add_argument(
+        "--sync-cursor",
+        action="store_true",
+        help="Run WorkNotes/environment/magpie/apply.py --skip-claude before fetching models.",
+    )
+    parser.add_argument("--cursor-bundle-dir", default=None, help="Custom path to Cursor model bundle dir.")
+    parser.add_argument("--dry-run", action="store_true", help="Show planned changes without writing files.")
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    mode = args.mode
+    if mode == "auto":
+        mode = "remote" if args.gateway_url else "local"
+
+    gateway_url = (args.gateway_url or f"http://127.0.0.1:{args.gateway_port}").rstrip("/")
+    print(f"Platform: {platform.system()} | Mode: {mode} | Gateway: {gateway_url}")
+
+    if mode == "local":
+        ensure_local_magpie(args, gateway_url)
+        maybe_sync_cursor_bundle(args)
+    else:
+        if not tcp_reachable(gateway_url):
+            raise SystemExit(f"Remote Magpie gateway is not reachable at {gateway_url}")
+
+    settings_path = claude_settings_path()
+    current = json.loads(settings_path.read_text(encoding="utf-8")) if settings_path.is_file() else {}
+
+    token = resolve_token(args, gateway_url, current)
+    models = fetch_models(gateway_url, token)
+    available = [str(m["id"]) for m in models]
+
+    cur_env = dict(current.get("env") or {})
+    sonnet = pick_model(args.sonnet, cur_env.get("ANTHROPIC_DEFAULT_SONNET_MODEL"), SONNET_PREFS, available)
+    haiku = pick_model(args.haiku, cur_env.get("ANTHROPIC_DEFAULT_HAIKU_MODEL"), HAIKU_PREFS + [sonnet], available)
+    opus = pick_model(args.opus, cur_env.get("ANTHROPIC_DEFAULT_OPUS_MODEL"), OPUS_PREFS, available)
+    default_model = pick_model(args.default_model, current.get("model"), DEFAULT_MODEL_PREFS, available)
+
+    options, model_settings = build_picker_and_settings(models, current)
+
+    updated = json.loads(json.dumps(current))
+    env = updated.setdefault("env", {})
+    env["ANTHROPIC_BASE_URL"] = gateway_url
+    env["ANTHROPIC_AUTH_TOKEN"] = token
+    env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = sonnet
+    env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = haiku
+    env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = opus
+
+    updated["model"] = default_model
+    picker = updated.setdefault("modelPicker", {})
+    picker["replaceBuiltInOptions"] = True
+    picker["options"] = options
+    updated["modelSettings"] = model_settings
+
+    print(f"Gateway models: {len(available)}")
+    print(f"  default model : {default_model}")
+    print(f"  sonnet alias  : {sonnet}")
+    print(f"  haiku alias   : {haiku}")
+    print(f"  opus alias    : {opus}")
+
+    if args.dry_run:
+        print(f"[dry-run] Would update {settings_path} ({len(options)} picker options)")
+        return 0
+
+    backup = write_claude_settings(settings_path, updated, dry_run=False)
+    if backup:
+        print(f"Backup saved : {backup}")
+    print(f"Updated      : {settings_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

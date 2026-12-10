@@ -1,0 +1,9 @@
+{{- $current := fromJson (default "{}" .chezmoi.stdin) -}}
+{{- $runner := joinPath .chezmoi.homeDir ".local/share/tgit-mcp-server/credential-runner.mjs" -}}
+{{- $gongfeng := dict "type" "stdio" "command" "node" "args" (list $runner) "env" (dict) -}}
+{{- $merged := setValueAtPath (list "mcpServers" "gongfeng") $gongfeng (deepCopy $current) -}}
+{{- if deepEqual $current $merged -}}
+{{- .chezmoi.stdin -}}
+{{- else -}}
+{{- $merged | toPrettyJson -}}
+{{- end -}}

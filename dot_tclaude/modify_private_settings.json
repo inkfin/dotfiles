@@ -1,0 +1,21 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- $current := fromJson (default "{}" .chezmoi.stdin) -}}
+{{- $managed := fromJson (includeTemplate "claude-settings-common.json.tmpl" .) -}}
+{{- $curPerms := default dict (get $current "permissions") -}}
+{{- $manPerms := default dict (get $managed "permissions") -}}
+{{- $merged := mergeOverwrite (deepCopy $current) $managed -}}
+{{- $curAllow := default list (get $curPerms "allow") -}}
+{{- $manAllow := default list (get $manPerms "allow") -}}
+{{- if or $curAllow $manAllow -}}
+{{-   $merged = setValueAtPath (list "permissions" "allow") (uniq (concat $curAllow $manAllow)) $merged -}}
+{{- end -}}
+{{- $curDeny := default list (get $curPerms "deny") -}}
+{{- $manDeny := default list (get $manPerms "deny") -}}
+{{- if or $curDeny $manDeny -}}
+{{-   $merged = setValueAtPath (list "permissions" "deny") (uniq (concat $curDeny $manDeny)) $merged -}}
+{{- end -}}
+{{- if deepEqual $current $merged -}}
+{{- .chezmoi.stdin -}}
+{{- else -}}
+{{- $merged | toPrettyJson -}}
+{{- end -}}

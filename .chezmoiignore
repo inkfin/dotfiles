@@ -18,6 +18,9 @@ tests/
 {{- /* work: work + server-work */}}
 {{- if not (hasSuffix "work" .profile) }}
 .work
+.claude.json
+.tclaude/
+.tcodex/
 {{- end }}
 
 {{- /* personal: personal + server-personal */}}
@@ -88,7 +91,9 @@ install-packages.sh
 .config/kitty/
 .local/scripts/*
 !.local/scripts/ai-commit-msg*
+!.local/scripts/claude-statusline
 !.local/scripts/herdr-split-open*
+!.local/scripts/magpie-claude-setup*
 !.local/scripts/*.bat
 !.local/scripts/*.ps1
 !.local/scripts/start-wsl-sshd.sh

@@ -1,0 +1,45 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- $current := fromJson (default "{}" .chezmoi.stdin) -}}
+{{- $managed := fromJson (includeTemplate "claude-settings-common.json.tmpl" .) -}}
+{{- $curPerms := default dict (get $current "permissions") -}}
+{{- $manPerms := default dict (get $managed "permissions") -}}
+{{- $merged := mergeOverwrite (deepCopy $current) $managed -}}
+{{- $merged = setValueAtPath (list "modelPicker" "replaceBuiltInOptions") true $merged -}}
+{{- $curAllow := default list (get $curPerms "allow") -}}
+{{- $manAllow := default list (get $manPerms "allow") -}}
+{{- if or $curAllow $manAllow -}}
+{{-   $merged = setValueAtPath (list "permissions" "allow") (uniq (concat $curAllow $manAllow)) $merged -}}
+{{- end -}}
+{{- $curDeny := default list (get $curPerms "deny") -}}
+{{- $manDeny := default list (get $manPerms "deny") -}}
+{{- if or $curDeny $manDeny -}}
+{{-   $merged = setValueAtPath (list "permissions" "deny") (uniq (concat $curDeny $manDeny)) $merged -}}
+{{- end -}}
+{{- if hasSuffix "personal" .profile -}}
+{{-   $env := default dict (get $merged "env") -}}
+{{-   if not (get $env "ANTHROPIC_BASE_URL") -}}
+{{-     $deepseekEnv := dict
+          "ANTHROPIC_BASE_URL" "https://api.deepseek.com/anthropic"
+          "ANTHROPIC_DEFAULT_SONNET_MODEL" "deepseek-chat"
+          "ANTHROPIC_DEFAULT_HAIKU_MODEL" "deepseek-chat"
+          "ANTHROPIC_DEFAULT_OPUS_MODEL" "deepseek-reasoner"
+          "API_TIMEOUT_MS" "600000"
+          "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" "1" -}}
+{{-     $merged = setValueAtPath (list "env") (mergeOverwrite (deepCopy $env) $deepseekEnv) $merged -}}
+{{-   end -}}
+{{-   if not (get $merged "model") -}}
+{{-     $merged = setValueAtPath (list "model") "deepseek-chat" $merged -}}
+{{-   end -}}
+{{-   $picker := default dict (get $merged "modelPicker") -}}
+{{-   if not (get $picker "options") -}}
+{{-     $dsOptions := list
+          (dict "model" "deepseek-chat" "label" "DeepSeek Chat" "description" "DeepSeek V3 via api.deepseek.com")
+          (dict "model" "deepseek-reasoner" "label" "DeepSeek Reasoner" "description" "DeepSeek R1 via api.deepseek.com") -}}
+{{-     $merged = setValueAtPath (list "modelPicker" "options") $dsOptions $merged -}}
+{{-   end -}}
+{{- end -}}
+{{- if deepEqual $current $merged -}}
+{{- .chezmoi.stdin -}}
+{{- else -}}
+{{- $merged | toPrettyJson -}}
+{{- end -}}
