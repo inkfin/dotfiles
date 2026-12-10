@@ -44,6 +44,7 @@
 | `tmux` | `brew` / system | *(Unix / WSL only)* | Package manager |
 | `typst` | `brew` | `scoop` | Package manager |
 | `weavon` | GitHub release → `~/.local/bin/weavon` | `scoop` (`weavon` bucket) | Release binary (zero LaTeX) |
+| `sculta` *(optional)* | GitHub release → `~/.local/bin/sculta` (Linux musl) or `cargo install --git https://github.com/wrong-nebula/sculta` | `cargo install --git https://github.com/wrong-nebula/sculta` | Native CLI for headless 3D modeling |
 
 ## 5. Secrets & Credentials
 
