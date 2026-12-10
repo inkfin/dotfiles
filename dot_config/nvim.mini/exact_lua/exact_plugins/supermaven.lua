@@ -9,8 +9,7 @@
 --     time, so <M-[> / <M-]> have no equivalent.
 --   * No manual-only trigger mode; Supermaven fires on keystroke by default.
 
-local ok_local, local_cfg = pcall(require, "local")
-local ai_cfg = ok_local and local_cfg.ai or {}
+local ai_cfg = require("config").ai or {}
 if ai_cfg.supermaven ~= true then return end
 
 require("pack").add("https://github.com/supermaven-inc/supermaven-nvim")
@@ -31,11 +30,10 @@ supermaven.setup({
     log_level = "warn",
 })
 
-vim.keymap.set("n", "<leader>ua", function()
+require("util").map("n", "<leader>ua", function()
     local api = require("supermaven-nvim.api")
     api.toggle()
     vim.notify(api.is_running() and "Enabled Supermaven" or "Disabled Supermaven")
 end, {
-    silent = true,
     desc = "Toggle Supermaven",
 })

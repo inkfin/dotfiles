@@ -1,7 +1,10 @@
 -- ~/.config/nvim.mini/lua/plugins/explorer.lua
 -- File exploration: Snacks.explorer (sidebar) + oil.nvim (buffer editing)
 
+require("pack").add("https://github.com/stevearc/oil.nvim")
+
 local cfg = require("config")
+local map = require("util").map
 
 --------------------------
 -- Snacks Explorer
@@ -9,8 +12,6 @@ local cfg = require("config")
 -- Enabled via snacks.lua (explorer = { enabled = true, replace_netrw = true })
 -- Rename/move inside the explorer automatically calls Snacks.rename.rename_file(),
 -- which sends LSP workspace/willRenameFiles + workspace/didRenameFiles.
-
-local map = vim.keymap.set
 
 map("n", "<leader>e", function()
     Snacks.explorer({ cwd = cfg.project_root(0) })
@@ -23,8 +24,6 @@ end, { desc = "Explorer (cwd)" })
 --------------------------
 -- oil.nvim
 --------------------------
-require("pack").add("https://github.com/stevearc/oil.nvim")
-
 local ok, oil = pcall(require, "oil")
 if not ok then return end
 

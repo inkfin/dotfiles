@@ -2,9 +2,11 @@
 -- Core keymaps (ported/adapted from nvim.lazyvim/lua/config/keymaps.lua)
 -- Loaded last so all plugins are available.
 
+local util = require("util")
+
 local function map(mode, lhs, rhs, opts)
-    opts = vim.tbl_extend("force", { silent = true }, opts or {})
-    vim.keymap.set(mode, lhs, rhs, opts)
+    opts = vim.tbl_extend("force", { _source_level = 4 }, opts or {})
+    util.map(mode, lhs, rhs, opts)
 end
 
 local ok_trouble, trouble = pcall(require, "trouble")
@@ -100,6 +102,8 @@ end
 -- Neovide
 --------------------------
 if vim.g.neovide then
+    map("n",           "<D-=>",  function() _G.AdjustFontSize(1)  end, { noremap = true, desc = "Increase font size" })
+    map("n",           "<D-->",  function() _G.AdjustFontSize(-1) end, { noremap = true, desc = "Decrease font size" })
     map("n",           "<D-s>",  "<CMD>w<CR>",     { noremap = true, desc = "Save" })
     map("v",           "<D-c>",  '"+y',            { noremap = true, desc = "Copy" })
     map({ "n", "v" },  "<D-v>",  '"+P',            { noremap = true, desc = "Paste" })

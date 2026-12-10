@@ -89,8 +89,7 @@ vim.diagnostic.config({
     },
 })
 
-local ok_local, local_cfg = pcall(require, "local")
-local lsp_ui = ok_local and local_cfg.lsp or {}
+local lsp_ui = require("config").lsp or {}
 local ok_trouble, trouble = pcall(require, "trouble")
 
 local function open_list_ui(mode)
@@ -180,18 +179,15 @@ vim.api.nvim_create_autocmd("LspAttach", {
         map("n", "gr",  show_lsp_references,      "References", { nowait = true })
         map("n", "gy",  show_lsp_type_definition, "Go to type definition")
 
-        -- Documentation / hover
-        map("n", "K",           vim.lsp.buf.hover,          "Hover docs")
-        map("n", "<leader>h",   vim.lsp.buf.hover,          "Hover docs")
+        -- Documentation / signature
+        -- Hover (K / <leader>h) and formatting (<leader>rf) are owned globally
+        -- by keymaps.lua so vim/help buffers keep `:h` and there is no drift.
         map("i", "<C-k>",       vim.lsp.buf.signature_help, "Signature help")
 
         -- Actions
         map("n",          "<leader>rn", vim.lsp.buf.rename,      "Rename symbol")
         map({ "n", "x" }, "<leader>ca", vim.lsp.buf.code_action, "Code action")
         map({ "n", "x" }, "<leader>cl", vim.lsp.codelens.run,    "Run codelens")
-        map({ "n", "v" }, "<leader>rf", function()
-            require("format").format({ async = true, bufnr = bufnr })
-        end, "Format buffer")
 
         -- Diagnostics
         map("n", "<leader>cd", vim.diagnostic.open_float,                        "Diagnostics float")

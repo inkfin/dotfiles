@@ -224,7 +224,7 @@ vim.api.nvim_create_user_command("PackDoctor", function()
 end, { desc = "Show vim.pack lockfile and install diagnostics" })
 
 -- <leader>l  – list installed plugins in a float
-vim.keymap.set("n", "<leader>l", function()
+require("util").map("n", "<leader>l", function()
     local names = installed_names()
     local lines = {}
     for _, name in ipairs(names) do

@@ -1,6 +1,8 @@
 -- ~/.config/nvim.mini/lua/plugins/picker.lua
 -- Snacks picker keymaps.
 
+require("pack").wait()
+
 local cfg = require("config")
 
 local function files(opts)
@@ -61,7 +63,7 @@ local function grep_word()
     Snacks.picker.grep_word({ cwd = cfg.project_root(0) })
 end
 
-local map = vim.keymap.set
+local map = require("util").map
 
 -- Top-level
 map("n", "<leader>,", function()

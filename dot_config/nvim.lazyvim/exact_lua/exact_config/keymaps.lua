@@ -3,27 +3,24 @@
 -- Add any additional keymaps here
 
 local wk = require("which-key")
+local util = require("config.util")
 
 local function map(mode, lhs, rhs, opts)
-    local keys = require("lazy.core.handler").handlers.keys
-    ---@cast keys LazyKeysHandler
-    -- do not create the keymap if a lazy keys handler exists
-    if not keys.active[keys.parse({ lhs, mode = mode }).id] then
-        opts = opts or {}
-        opts.silent = opts.silent ~= false
-        if opts.remap and not vim.g.vscode then
-            opts.remap = nil
-        end
-        vim.keymap.set(mode, lhs, rhs, opts)
-    end
+    opts = vim.tbl_extend("force", {
+        respect_lazy = true,
+        _source_level = 4,
+    }, opts or {})
+    util.map(mode, lhs, rhs, opts)
 end
 
 if vim.g.neovide then
-    vim.keymap.set("n", "<D-s>", "<CMD>w<CR>", { noremap = true, silent = true }) -- Save
-    vim.keymap.set("v", "<D-c>", '"+y', { noremap = true, silent = true }) -- Copy
-    vim.keymap.set({ "n", "v" }, "<D-v>", '"+P', { noremap = true, silent = true }) -- Paste normal/visual mode
-    vim.keymap.set({ "c", "t" }, "<D-v>", "<C-R>+", { noremap = true, silent = true }) -- Paste command mode
-    vim.keymap.set("i", "<D-v>", '<ESC>"+pa', { noremap = true, silent = true }) -- Paste insert mode
+    map("n", "<D-=>", function() _G.AdjustFontSize(1) end, { noremap = true, desc = "Increase font size" })
+    map("n", "<D-->", function() _G.AdjustFontSize(-1) end, { noremap = true, desc = "Decrease font size" })
+    map("n", "<D-s>", "<CMD>w<CR>", { noremap = true, desc = "Save" })
+    map("v", "<D-c>", '"+y', { noremap = true, desc = "Copy" })
+    map({ "n", "v" }, "<D-v>", '"+P', { noremap = true, desc = "Paste" })
+    map({ "c", "t" }, "<D-v>", "<C-R>+", { noremap = true, desc = "Paste (cmd/terminal)" })
+    map("i", "<D-v>", '<ESC>"+pa', { noremap = true, desc = "Paste (insert)" })
 end
 
 -- handy keymaps

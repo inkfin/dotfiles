@@ -46,8 +46,9 @@ bufferline.setup({
 })
 
 -- keymaps
+local util = require("util")
 local map = function(lhs, rhs, desc)
-    vim.keymap.set("n", lhs, rhs, { silent = true, desc = desc })
+    util.map("n", lhs, rhs, { desc = desc, _source_level = 4 })
 end
 
 map("<S-h>",  "<cmd>BufferLineCyclePrev<cr>",     "Prev buffer")

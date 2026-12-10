@@ -7,11 +7,11 @@ require("pack").add("https://github.com/folke/snacks.nvim")
 local ok, snacks = pcall(require, "snacks")
 if not ok then return end
 
--- Per-machine image switch (lua/local.lua `M.image`): snacks.image needs a
--- kitty-graphics-protocol terminal (ghostty/kitty) and ImageMagick for
+-- Per-machine image switch (config.lua / local.lua `M.image`): snacks.image
+-- needs a kitty-graphics-protocol terminal (ghostty/kitty) and ImageMagick for
 -- non-PNG formats, so headless boxes can turn it off.
-local ok_local, local_cfg = pcall(require, "local")
-local image_enabled = ok_local and local_cfg.image == true
+local cfg = require("config")
+local image_enabled = cfg.image == true
 
 local git_picker = {
     layout = {
@@ -82,7 +82,7 @@ snacks.setup({
     -- Persistent scratch buffers
     scratch = { enabled = true },
 
-    -- LSP-integrated file rename (used by explorer and <leader>fr keymap)
+    -- LSP-integrated file rename (used by explorer and <leader>cR keymap)
     rename = { enabled = true },
 
     -- Dashboard shown on startup (no buffers open)
@@ -137,7 +137,7 @@ snacks.setup({
     zen       = { enabled = false },
 })
 
-local map = vim.keymap.set
-map("n", "<leader>.",  function() Snacks.scratch() end,        { desc = "Scratch buffer" })
-map("n", "<leader>S",  function() Snacks.scratch.select() end, { desc = "Select scratch" })
-map("n", "<leader>fr", function() Snacks.rename.rename_file() end, { desc = "Rename file" })
+local map = require("util").map
+map("n", "<leader>.",  function() Snacks.scratch() end,            { desc = "Scratch buffer" })
+map("n", "<leader>S",  function() Snacks.scratch.select() end,     { desc = "Select scratch" })
+map("n", "<leader>cR", function() Snacks.rename.rename_file() end, { desc = "Rename file" })

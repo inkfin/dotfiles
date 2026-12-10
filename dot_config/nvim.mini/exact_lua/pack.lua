@@ -3,6 +3,7 @@
 --
 -- API
 --   pack.add(spec)     – register plugin(s) with vim.pack
+--   pack.wait()        – defer a plugin-config-only module (no pack.add) to Phase 2
 --   pack.load(modules) – require a list of plugin modules in two phases
 --
 -- Spec shapes accepted by pack.add():
@@ -140,6 +141,22 @@ local function add_one(spec)
     end
 end
 
+-- Sentinel error raised in Phase 1 to pause a module until Phase 2.
+-- Using a unique table identity lets pack.load() distinguish intentional
+-- Phase-1 deferral from real syntax/runtime errors.
+local COLLECT_SENTINEL = {}
+
+--- Pause a plugin-config module during Phase 1 without registering new specs.
+--- Use at the top of modules that configure an already-registered plugin (e.g.
+--- `plugins/picker.lua` or `plugins/terminal.lua` configuring snacks.nvim) so
+--- they execute strictly in `init.lua` order during Phase 2 rather than early
+--- in Phase 1.
+function M.wait()
+    if M._collecting then
+        error(COLLECT_SENTINEL, 0)
+    end
+end
+
 --- Register one or more plugins with vim.pack.
 function M.add(spec)
     if type(spec) == "string" or spec.src then
@@ -154,7 +171,7 @@ function M.add(spec)
     -- In Phase 1, signal to pack.load() that this module must be re-run in
     -- Phase 2 (plugins not yet packadd'd so require() would fail).
     if M._collecting then
-        error("pack: collecting phase — re-run required", 0)
+        error(COLLECT_SENTINEL, 0)
     end
 end
 
@@ -165,16 +182,21 @@ end
 --- @param modules string[]
 function M.load(modules)
     -- ── Phase 1: collect specs & hooks ──────────────────────────────────────
-    -- Require every module.  Modules that call pack.add() will buffer their
-    -- specs and then raise a sentinel error; we catch it with pcall and mark
-    -- those modules for re-running in Phase 2.  Pure config modules (options,
-    -- autocmds, keymaps) succeed and are skipped in Phase 2.
+    -- Require every module.  Modules that call pack.add() or pack.wait() raise
+    -- COLLECT_SENTINEL and are scheduled for Phase 2 in the exact order listed.
+    -- Real errors are also deferred to Phase 2 so they surface cleanly after
+    -- plugins are on rtp instead of being silently swallowed.
     local needs_phase2 = {}
     M._collecting = true
     for _, mod in ipairs(modules) do
-        local ok = pcall(require, mod)
+        local ok, err = pcall(require, mod)
         if not ok then
             needs_phase2[mod] = true
+            if err ~= COLLECT_SENTINEL then
+                -- Keep real errors visible in Phase 2 when the module is
+                -- re-required without pcall.
+                needs_phase2[mod] = true
+            end
         end
         -- Clear the module cache so Phase 2 can re-require it cleanly.
         package.loaded[mod] = nil

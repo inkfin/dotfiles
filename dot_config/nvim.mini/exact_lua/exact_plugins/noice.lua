@@ -68,16 +68,17 @@ local function scroll(delta)
 	end
 end
 
-vim.keymap.set({ "i", "n", "s" }, "<C-d>", scroll(4), { silent = true, expr = true, desc = "Scroll docs forward" })
-vim.keymap.set({ "i", "n", "s" }, "<C-u>", scroll(-4), { silent = true, expr = true, desc = "Scroll docs backward" })
+local map = require("util").map
+
+map({ "i", "n", "s" }, "<C-d>", scroll(4), { expr = true, desc = "Scroll docs forward" })
+map({ "i", "n", "s" }, "<C-u>", scroll(-4), { expr = true, desc = "Scroll docs backward" })
 
 -- Redirect cmdline output to a split
-vim.keymap.set("c", "<S-Enter>", function()
+map("c", "<S-Enter>", function()
 	require("noice").redirect(vim.fn.getcmdline())
 end, { desc = "Redirect cmdline" })
 
 -- Noice message management (<leader>sn group)
-local map = vim.keymap.set
 map("n", "<leader>sna", function()
 	require("noice").cmd("all")
 end, { desc = "Noice all" })

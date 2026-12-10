@@ -23,8 +23,7 @@
 --   GLM:          url="https://open.bigmodel.cn/api/paas", chat_url="/v4/chat/completions", model="glm-4-plus"
 --   SiliconFlow:  url="https://api.siliconflow.cn",        chat_url="/v1/chat/completions", model="deepseek-ai/DeepSeek-V3"
 
-local ok_local, local_cfg = pcall(require, "local")
-local ai_cfg = ok_local and local_cfg.ai or {}
+local ai_cfg = require("config").ai or {}
 if ai_cfg.codecompanion ~= true then return end
 
 local ad = ai_cfg.codecompanion_adapter or {}
@@ -61,11 +60,12 @@ cc.setup({
     },
 })
 
-vim.keymap.set({ "n", "v" }, "<leader>aa", "<cmd>CodeCompanionActions<cr>",
-    { silent = true, desc = "CodeCompanion Actions" })
-vim.keymap.set({ "n", "v" }, "<leader>ac", "<cmd>CodeCompanionChat Toggle<cr>",
-    { silent = true, desc = "CodeCompanion Chat" })
-vim.keymap.set("v", "<leader>ae", "<cmd>CodeCompanionChat Add<cr>",
-    { silent = true, desc = "CodeCompanion Add to Chat" })
+local map = require("util").map
+map({ "n", "v" }, "<leader>aa", "<cmd>CodeCompanionActions<cr>",
+    { desc = "CodeCompanion Actions" })
+map({ "n", "v" }, "<leader>ac", "<cmd>CodeCompanionChat Toggle<cr>",
+    { desc = "CodeCompanion Chat" })
+map("v", "<leader>ae", "<cmd>CodeCompanionChat Add<cr>",
+    { desc = "CodeCompanion Add to Chat" })
 
 vim.cmd([[cab cc CodeCompanion]])

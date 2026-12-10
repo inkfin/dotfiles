@@ -43,8 +43,8 @@ end
 
 --- True when the local.lua hard switch is on AND rime-ls is installed.
 function M.enabled()
-    local ok_local, local_cfg = pcall(require, "local")
-    return ok_local and (local_cfg.lang or {}).rime == true and M.available()
+    local cfg = require("config")
+    return (cfg.lang or {}).rime == true and M.available()
 end
 
 function M.setup()

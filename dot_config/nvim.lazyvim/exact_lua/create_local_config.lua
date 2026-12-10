@@ -54,4 +54,10 @@ _G.disable_plugins = {
 -- slow down the initialization process
 --vim.g.potato_computer = true
 
+-- Optional post-startup override hook (runs once after VeryLazy, plugins, and
+-- config/keymaps have all loaded). Use `require("config.util").map(..., { override = true })`
+-- when intentionally replacing a default keymap on this machine.
+-- _G.local_post_setup = function()
+-- end
+
 --------------------------

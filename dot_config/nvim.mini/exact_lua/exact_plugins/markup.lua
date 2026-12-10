@@ -24,12 +24,17 @@ require("pack").add({
 local ok, render_markdown = pcall(require, "render-markdown")
 if not ok then return end
 
+local util = require("util")
+
 -- Reuse the old Headline1..6 groups (linked to Headline -> ColorColumn) so
 -- the heading bars keep the same subdued background tone headlines.nvim had,
 -- instead of the brighter per-level colors render-markdown defaults to.
-for i = 1, 6 do
-    vim.api.nvim_set_hl(0, "Headline" .. i, { link = "Headline", default = true })
-end
+-- Registered via util.hl() so they survive `:colorscheme` reloads.
+util.hl("markup_headlines", function()
+    for i = 1, 6 do
+        vim.api.nvim_set_hl(0, "Headline" .. i, { link = "Headline", default = true })
+    end
+end)
 
 render_markdown.setup({
     file_types = { "markdown" },
@@ -109,8 +114,7 @@ end
 --
 -- The whole block follows the per-machine `M.image` switch in local.lua —
 -- on machines without a kitty-protocol terminal it never loads.
-local ok_local, local_cfg = pcall(require, "local")
-if ok_local and local_cfg.image == true then
+if require("config").image == true then
     local inline = require("snacks.image.inline")
     local inline_new = inline.new
     inline.new = function(buf)

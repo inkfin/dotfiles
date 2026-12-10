@@ -1,7 +1,6 @@
 -- Chinese word motions for prose. Register/install at startup, but keep Python
 -- and jieba off runtimepath until the first motion in an eligible buffer.
-local local_cfg = require("local")
-if not (local_cfg.lang or {}).rime then return end
+if not (require("config").lang or {}).rime then return end
 
 require("pack").add({
     {

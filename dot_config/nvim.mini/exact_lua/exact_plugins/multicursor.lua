@@ -5,7 +5,8 @@ require("pack").add("https://github.com/jake-stewart/multicursor.nvim")
 
 local ok, mc = pcall(require, "multicursor-nvim")
 if not ok then return end
-local set = vim.keymap.set
+local util = require("util")
+local set = util.map
 
 mc.setup()
 
@@ -26,8 +27,9 @@ set("n", "<M-leftmouse>",   mc.handleMouse)
 set("n", "<M-leftdrag>",    mc.handleMouseDrag)
 set("n", "<M-leftrelease>", mc.handleMouseRelease)
 
--- Toggle enable/disable all cursors
-set({ "n", "x" }, "<leader>ac", mc.toggleCursor, { desc = "MC: toggle cursors" })
+-- Toggle enable/disable all cursors (<leader>ac is owned by codecompanion)
+set({ "n", "x" }, "<leader>mc", mc.toggleCursor, { desc = "MC: toggle cursors" })
+set({ "n", "x" }, "<M-c>",      mc.toggleCursor, { desc = "MC: toggle cursors" })
 
 -- Layer: these mappings only activate when multiple cursors exist
 mc.addKeymapLayer(function(layerSet)
@@ -43,12 +45,14 @@ mc.addKeymapLayer(function(layerSet)
     end, { desc = "MC: enable / clear" })
 end)
 
--- Cursor highlight groups
-local hl = vim.api.nvim_set_hl
-hl(0, "MultiCursorCursor",          { reverse = true })
-hl(0, "MultiCursorVisual",          { link = "Visual"      })
-hl(0, "MultiCursorSign",            { link = "SignColumn"   })
-hl(0, "MultiCursorMatchPreview",    { link = "Search"       })
-hl(0, "MultiCursorDisabledCursor",  { reverse = true })
-hl(0, "MultiCursorDisabledVisual",  { link = "Visual"      })
-hl(0, "MultiCursorDisabledSign",    { link = "SignColumn"   })
+-- Cursor highlight groups (theme-safe across :colorscheme reloads)
+util.hl("multicursor", function()
+    local hl = vim.api.nvim_set_hl
+    hl(0, "MultiCursorCursor",          { reverse = true })
+    hl(0, "MultiCursorVisual",          { link = "Visual"     })
+    hl(0, "MultiCursorSign",            { link = "SignColumn" })
+    hl(0, "MultiCursorMatchPreview",    { link = "Search"     })
+    hl(0, "MultiCursorDisabledCursor",  { reverse = true })
+    hl(0, "MultiCursorDisabledVisual",  { link = "Visual"     })
+    hl(0, "MultiCursorDisabledSign",    { link = "SignColumn" })
+end)

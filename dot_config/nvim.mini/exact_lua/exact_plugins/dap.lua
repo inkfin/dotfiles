@@ -90,7 +90,7 @@ dap.configurations.c = dap.configurations.cpp
 
 -- ─── Keymaps ─────────────────────────────────────────────────────────────────
 
-local map = vim.keymap.set
+local map = require("util").map
 
 -- Breakpoints
 map("n", "<leader>db",  function() dap.toggle_breakpoint() end,                                                { desc = "Toggle Breakpoint" })

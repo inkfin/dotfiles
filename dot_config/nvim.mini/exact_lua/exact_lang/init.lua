@@ -45,8 +45,7 @@ local function is_enabled(lang_cfg, key)
 end
 
 function M.collect()
-    local ok_local, local_cfg = pcall(require, "local")
-    local lang_cfg = ok_local and local_cfg.lang or {}
+    local lang_cfg = require("config").lang or {}
     local specs = {
         ensure_servers = {},
         ensure_packages = {},

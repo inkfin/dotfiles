@@ -23,6 +23,7 @@ wk.setup({
 
 -- Top-level group labels
 wk.add({
+    { "<leader>a",  group = "+ai"       },
     { "<leader>b",  group = "+buffer"   },
     { "<leader>c",  group = "+code"     },
     { "<leader>f",  group = "+find"     },

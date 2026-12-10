@@ -1,6 +1,10 @@
 -- ~/.config/nvim.mini/lua/plugins/terminal.lua
 -- All terminals via snacks.nvim (terminal = { enabled = true } in snacks.lua)
 
+require("pack").wait()
+
+local map = require("util").map
+
 -- <C-/> — persistent bottom shell
 -- A fixed env key pins the terminal id (which includes cwd by default) so the
 -- same shell is reused regardless of which buffer is current when you toggle.
@@ -11,28 +15,28 @@ local function toggle_shell()
     })
 end
 
-vim.keymap.set({ "n", "t" }, "<C-/>", toggle_shell,
-    { silent = true, desc = "Toggle bottom terminal" })
+map({ "n", "t" }, "<C-/>", toggle_shell,
+    { desc = "Toggle bottom terminal" })
 -- Some terminals send <C-_> for <C-/>
-vim.keymap.set({ "n", "t" }, "<C-_>", toggle_shell,
-    { silent = true, desc = "Toggle bottom terminal" })
+map({ "n", "t" }, "<C-_>", toggle_shell,
+    { desc = "Toggle bottom terminal" })
 
 -- <leader>gg — lazygit
 -- Snacks writes a lazygit config with editPreset="nvim-remote" so pressing 'e'
 -- forwards the file to the outer Neovim session via the inherited $NVIM socket.
-vim.keymap.set("n", "<leader>gg", function()
+map("n", "<leader>gg", function()
     if vim.fn.executable("lazygit") == 0 then
         vim.notify("lazygit not found in PATH", vim.log.levels.ERROR)
         return
     end
     Snacks.lazygit()
-end, { silent = true, desc = "Lazygit" })
+end, { desc = "Lazygit" })
 
 -- <leader>yy — yazi (--chooser-file integration)
 -- Yazi's opener uses $EDITOR (set in options.lua when inside a parent nvim session).
 -- --chooser-file lets us also open files the user selects with the yazi UI chooser
 -- (q to confirm selection): paths are written to a tmp file which we read on exit.
-vim.keymap.set("n", "<leader>yy", function()
+map("n", "<leader>yy", function()
     if vim.fn.executable("yazi") == 0 then
         vim.notify("yazi not found in PATH", vim.log.levels.ERROR)
         return
@@ -63,8 +67,8 @@ vim.keymap.set("n", "<leader>yy", function()
             end
         end)
     end, { buf = true })
-end, { silent = true, desc = "Yazi file manager" })
+end, { desc = "Yazi file manager" })
 
 -- <C-Q> in any terminal buffer — exit terminal mode
-vim.keymap.set("t", "<C-Q>", "<C-\\><C-n>",
-    { silent = true, desc = "Exit terminal mode" })
+map("t", "<C-Q>", "<C-\\><C-n>",
+    { desc = "Exit terminal mode" })

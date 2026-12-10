@@ -30,8 +30,10 @@ marks.setup({
     },
 })
 
+local util = require("util")
+
 local function map(lhs, rhs, desc)
-    vim.keymap.set("n", lhs, rhs, { silent = true, desc = desc })
+    util.map("n", lhs, rhs, { desc = desc, _source_level = 4 })
 end
 
 local ok_wk, wk = pcall(require, "which-key")

@@ -217,9 +217,7 @@ if vim.g.neovide then
     end
     AdjustFontSize(0)
 
-    vim.keymap.set("n", "<D-=>", function() AdjustFontSize(1)  end, { noremap = true, silent = true })
-    vim.keymap.set("n", "<D-->", function() AdjustFontSize(-1) end, { noremap = true, silent = true })
-
+    -- Neovide keymaps (<D-=>, <D-->, <D-s>, <D-c>, <D-v>) live in keymaps.lua.
     vim.g.neovide_opacity               = 0.8
     vim.g.neovide_normal_opacity        = 0.8
     vim.g.neovide_scroll_animation_length = 0.15

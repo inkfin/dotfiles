@@ -52,4 +52,11 @@ M.lsp = {
 -- ─── Optional tools ───────────────────────────────────────────────────────────
 M.wakatime = false   -- coding time tracking (needs ~/.wakatime.cfg with API key)
 
+-- ─── Optional post-startup override hook ──────────────────────────────────────
+-- Runs once at the very end of init.lua (after plugins and keymaps).
+-- Use `require("util").map(..., { override = true })` here if you intentionally
+-- replace a default keymap on this machine.
+-- M.post_setup = function(cfg)
+-- end
+
 return M

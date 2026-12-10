@@ -17,8 +17,10 @@ trouble.setup({
     },
 })
 
+local util = require("util")
+
 local function map(lhs, rhs, desc)
-    vim.keymap.set("n", lhs, rhs, { silent = true, desc = desc })
+    util.map("n", lhs, rhs, { desc = desc, _source_level = 4 })
 end
 
 local function jump_trouble_or_fallback(mode, trouble_jump, fallback)

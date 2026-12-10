@@ -13,7 +13,7 @@ flash.setup({
     },
 })
 
-local map = vim.keymap.set
+local map = require("util").map
 local opts = { noremap = true, silent = true }
 
 -- s  → Flash jump (label-based)

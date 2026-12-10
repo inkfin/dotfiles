@@ -126,10 +126,9 @@ vim.api.nvim_create_autocmd({ "FileType" }, {
     end,
 })
 
--- Change LspInlayHint color
-vim.api.nvim_create_autocmd("ColorScheme", {
-    pattern = "*",
-    callback = function()
-        vim.api.nvim_set_hl(0, "LspInlayHint", { fg = "#87744d", bg = "NONE" })
-    end,
-})
+-- Change LspInlayHint color.
+-- Use config.util.hl() so this applies immediately (autocmds.lua loads on
+-- VeryLazy, after the initial ColorScheme event) and persists on reloads.
+require("config.util").hl("inlay_hint", function()
+    vim.api.nvim_set_hl(0, "LspInlayHint", { fg = "#87744d", bg = "NONE" })
+end)
