@@ -13,4 +13,7 @@ export LC_ALL="${LC_ALL:-en_US.UTF-8}"
               export BROWSER=$BROWSER:wsl-open
             fi
           fi
+
+# 1Password (`op inject`) default secret fallback (only fills unset env vars)
+[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/op-env/secrets.sh" ] && source "${XDG_CACHE_HOME:-$HOME/.cache}/op-env/secrets.sh"
           

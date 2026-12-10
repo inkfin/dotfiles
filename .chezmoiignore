@@ -73,10 +73,12 @@ AppData/
 .local/scripts/*.ps1
 .local/scripts/*.py
 .local/scripts/start-wsl-sshd.sh
+.config/secrets/secrets.ps1.tpl
 {{ end }}
 
 # Unix specific settings
 {{ if eq .chezmoi.os "windows" }}
+.config/secrets/secrets.sh.tpl
 .gemini/antigravity-cli/
 .config/zed/
 .tmux/
@@ -93,7 +95,7 @@ AppData/
 !.local/scripts/claude-statusline
 !.local/scripts/herdr-split-open*
 !.local/scripts/magpie-claude-setup*
-!.local/scripts/op-env*
+!.local/scripts/op-env.bat
 !.local/scripts/*.bat
 !.local/scripts/*.ps1
 !.local/scripts/start-wsl-sshd.sh

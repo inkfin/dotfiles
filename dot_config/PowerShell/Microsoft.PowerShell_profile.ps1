@@ -283,6 +283,14 @@ if ($scoopSearchExe -and -not (Test-Path variable:__PSH_SCOOP_HOOK)) {
 $localScript = Join-Path $PSScriptRoot "Local.ps1"
 if (Test-Path $localScript) { . $localScript }
 
-# 1Password (`op-env sync`) default secret fallback (only fills unset env vars)
+# 1Password (`op inject`) default secret fallback (only fills unset env vars)
 $opSecretsCache = Join-Path $HOME ".cache\op-env\secrets.ps1"
 if (Test-Path -LiteralPath $opSecretsCache) { . $opSecretsCache }
+
+function op-sync {
+    $tpl = Join-Path $HOME ".config\secrets\secrets.ps1.tpl"
+    $cache = Join-Path $HOME ".cache\op-env\secrets.ps1"
+    New-Item -ItemType Directory -Force -Path (Split-Path $cache) | Out-Null
+    & op inject -f -i $tpl -o $cache
+    if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $cache)) { . $cache }
+}

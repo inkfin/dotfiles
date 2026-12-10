@@ -246,3 +246,14 @@ alias toeflnotes "vim /Users/inkfin/Documents/学习资料/English\ Learning/TOE
 
 # notmuch
 set -x PYTHONPATH "/opt/homebrew/opt/notmuch/libexec/lib/python3.11/site-packages" $PYTHONPATH
+
+# 1Password (`op inject`) default secret fallback (only fills unset env vars)
+set -l _op_cache (set -q XDG_CACHE_HOME; and echo $XDG_CACHE_HOME; or echo $HOME/.cache)/op-env/secrets.sh
+if test -r $_op_cache
+    for _line in (string match -r "export [A-Za-z_][A-Za-z0-9_]*='.*'" < $_op_cache)
+        set -l _kv (string match -r "export ([A-Za-z_][A-Za-z0-9_]*)='(.*)'" -- $_line)
+        if test (count $_kv) -eq 3; and not set -q $_kv[2]
+            set -gx $_kv[2] $_kv[3]
+        end
+    end
+end
