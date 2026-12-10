@@ -69,7 +69,6 @@ scripts/linux/
 .config/VisualStudio/
 Documents/
 AppData/
-install-packages.ps1
 .local/scripts/*.bat
 .local/scripts/*.ps1
 .local/scripts/*.py
@@ -80,7 +79,6 @@ install-packages.ps1
 {{ if eq .chezmoi.os "windows" }}
 .gemini/antigravity-cli/
 .config/zed/
-install-packages.sh
 .tmux/
 .tmux.conf
 .config/fzf/

@@ -78,10 +78,11 @@ dot_config/          # All configs live here (~/.config)
   nvim.lazyvim/      #   LazyVim reference
   symlink_nvim.tmpl  #   switches active nvim config
   lazygit/           #   OS-aware template with AI commit keybind
-  opencode/          #   create_ prefix: only generated once
+  opencode/          #   modify_ templates: merge managed keys, keep local providers
   ...
 AppData/             # Windows %APPDATA% symlinks → dot_config/
 dot_local/scripts/   # Cross-platform scripts
+BOOTSTRAP.md         # Declarative fresh-machine software & setup checklist
 ```
 
 ### Cross-platform Strategy

@@ -52,6 +52,6 @@ Each item states: **evidence** (commit/session/file), **boundary tag** (`Ownersh
 ## Step 5: Handoff / Inbox
 
 Do **not** mutate configs, skills, or repos during the audit. Ask the user which items to:
-- record into `~/WorkNotes/inbox.md` (or project backlog),
+- record into `~/WorkNotes/inbox.md` (or project backlog) — treat `inbox.md` as an active todo list: keep unfinished items, and remove each item once completed,
 - dispatch for implementation right now, or
 - drop.

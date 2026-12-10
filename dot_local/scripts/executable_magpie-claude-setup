@@ -38,6 +38,7 @@ from pathlib import Path
 DEFAULT_IMAGE = "ghcr.io/yetone/magpie:0.1.5583"
 DEFAULT_GATEWAY_PORT = 3425
 DEFAULT_WEB_PORT = 3430
+DEFAULT_MAX_COMPACT_WINDOW = 300000
 
 DEFAULT_MODEL_PREFS = [
     "codex/gpt-6.2-sol",
@@ -328,7 +329,12 @@ def pick_model(
     return available[0]
 
 
-def build_picker_and_settings(models: list[dict], current: dict) -> tuple[list[dict], dict]:
+def build_picker_and_settings(
+    models: list[dict],
+    current: dict,
+    max_compact_window: int,
+    clamp_existing: bool,
+) -> tuple[list[dict], dict]:
     old_options = {
         str(item.get("model", "")): item
         for item in (current.get("modelPicker") or {}).get("options") or []
@@ -354,8 +360,17 @@ def build_picker_and_settings(models: list[dict], current: dict) -> tuple[list[d
 
         ctx = m.get("context_window")
         cur_ms = dict(model_settings.get(mid) or {})
-        if isinstance(ctx, int) and ctx > 0 and "autoCompactWindow" not in cur_ms:
-            cur_ms["autoCompactWindow"] = ctx
+        target_win = ctx if isinstance(ctx, int) and ctx > 0 else None
+        if target_win and max_compact_window > 0:
+            target_win = min(target_win, max_compact_window)
+
+        existing_win = cur_ms.get("autoCompactWindow")
+        if existing_win is None or existing_win == "auto":
+            if target_win:
+                cur_ms["autoCompactWindow"] = target_win
+        elif clamp_existing and isinstance(existing_win, int) and max_compact_window > 0 and existing_win > max_compact_window:
+            cur_ms["autoCompactWindow"] = max_compact_window
+
         if cur_ms:
             model_settings[mid] = cur_ms
 
@@ -419,6 +434,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--haiku", default=None, help="Override ANTHROPIC_DEFAULT_HAIKU_MODEL.")
     parser.add_argument("--opus", default=None, help="Override ANTHROPIC_DEFAULT_OPUS_MODEL.")
     parser.add_argument(
+        "--max-compact-window",
+        type=int,
+        default=DEFAULT_MAX_COMPACT_WINDOW,
+        help=f"Cap autoCompactWindow for new/auto models (default: {DEFAULT_MAX_COMPACT_WINDOW}; 0 = use raw context_window).",
+    )
+    parser.add_argument(
+        "--clamp-existing",
+        action="store_true",
+        help="Also clamp existing modelSettings.autoCompactWindow entries above --max-compact-window.",
+    )
+    parser.add_argument(
         "--sync-cursor",
         action="store_true",
         help="Run WorkNotes/environment/magpie/apply.py --skip-claude before fetching models.",
@@ -457,7 +483,12 @@ def main() -> int:
     opus = pick_model(args.opus, cur_env.get("ANTHROPIC_DEFAULT_OPUS_MODEL"), OPUS_PREFS, available)
     default_model = pick_model(args.default_model, current.get("model"), DEFAULT_MODEL_PREFS, available)
 
-    options, model_settings = build_picker_and_settings(models, current)
+    options, model_settings = build_picker_and_settings(
+        models,
+        current,
+        max_compact_window=args.max_compact_window,
+        clamp_existing=args.clamp_existing,
+    )
 
     updated = json.loads(json.dumps(current))
     env = updated.setdefault("env", {})
