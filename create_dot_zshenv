@@ -48,6 +48,3 @@ export HISTFILE="$ZSHCONF_HOME/.histfile"
 export AI_COMMIT_CMD='claude -p "$1"'
 export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 export NVIM_APPNAME="nvim.mini"
-
-# 1Password (`op inject`) default secret fallback (only fills unset env vars)
-[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/op-env/secrets.sh" ] && source "${XDG_CACHE_HOME:-$HOME/.cache}/op-env/secrets.sh"
