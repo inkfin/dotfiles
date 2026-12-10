@@ -44,6 +44,11 @@ orchestrating remote hosts (not the remote Windows hosts themselves).
 
 ## Sub-agents / orchestration
 
+- If `tclaude` prints `Cannot find module '@tencent/tclaude-linux-x64/tclaude'`
+  in WSL, PATH is picking up the Windows npm shim from Scoop. Interactive
+  shells drop every `*/scoop` PATH entry; non-interactive shells inherit it
+  from WSL's Windows PATH, so call `~/.local/bin/tclaude` explicitly there.
+  Windows-side `tclaude` works on its own.
 - Do **not** spawn a Linux subagent against Windows paths — those files are
   not on this disk. Either operate over SSH or dispatch a Windows-local agent
   (`tclaude`, `tcodex`, `cursor-agent`) with an explicit model and a

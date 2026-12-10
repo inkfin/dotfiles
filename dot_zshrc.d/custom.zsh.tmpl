@@ -105,5 +105,13 @@ remove_from_path PATH "/var/run/com.apple.security.cryptexd/codex.system/bootstr
 {{   if (.chezmoi.kernel.osrelease | lower | contains "microsoft") }}
 # wsl
 export LC_CTYPE=C.UTF-8
+
+# Scoop shims and app bins are Windows executables; WSL can pick them up after
+# plugin/shell initialization and fail on Linux-side calls. Keep native WSL
+# installs in ~/.local/bin as the source of truth.
+if is_wsl; then
+  path=(${path:#*/scoop})
+  path=(${path:#*/scoop/*})
+fi
 {{   end }}
 {{ end }}
