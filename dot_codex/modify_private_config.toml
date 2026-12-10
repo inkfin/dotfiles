@@ -8,11 +8,16 @@
         "hooks" true
         "daemon_auto_start" true
       ) -}}
+{{- $merged := mergeOverwrite (deepCopy $current) $managed -}}
 {{- if hasSuffix "work" .profile -}}
 {{-   $runner := joinPath .chezmoi.homeDir ".local/share/tgit-mcp-server/credential-runner.mjs" -}}
-{{-   $managed = setValueAtPath (list "mcp_servers" "gongfeng") (dict "command" "node" "args" (list $runner)) $managed -}}
+{{-   if stat $runner -}}
+{{-     $merged = setValueAtPath (list "mcp_servers" "gongfeng") (dict "command" "node" "args" (list $runner)) $merged -}}
+{{-   else -}}
+{{-     $url := dig "mcp_servers" "gongfeng" "url" "https://prod.mcp.it.woa.com/gongfeng/api/mcp/mcp" $current -}}
+{{-     $merged = setValueAtPath (list "mcp_servers" "gongfeng") (dict "url" $url) $merged -}}
+{{-   end -}}
 {{- end -}}
-{{- $merged := mergeOverwrite (deepCopy $current) $managed -}}
 {{- if deepEqual $current $merged -}}
 {{- .chezmoi.stdin -}}
 {{- else -}}

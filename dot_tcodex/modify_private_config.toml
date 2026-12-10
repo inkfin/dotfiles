@@ -1,6 +1,5 @@
 {{- /* chezmoi:modify-template */ -}}
 {{- $current := fromToml (default "" .chezmoi.stdin) -}}
-{{- $runner := joinPath .chezmoi.homeDir ".local/share/tgit-mcp-server/credential-runner.mjs" -}}
 {{- $managed := dict
       "approval_policy" "never"
       "sandbox_mode" "danger-full-access"
@@ -8,14 +7,15 @@
       "features" (dict
         "hooks" true
         "daemon_auto_start" true
-      )
-      "mcp_servers" (dict
-        "gongfeng" (dict
-          "command" "node"
-          "args" (list $runner)
-        )
       ) -}}
 {{- $merged := mergeOverwrite (deepCopy $current) $managed -}}
+{{- $runner := joinPath .chezmoi.homeDir ".local/share/tgit-mcp-server/credential-runner.mjs" -}}
+{{- if stat $runner -}}
+{{-   $merged = setValueAtPath (list "mcp_servers" "gongfeng") (dict "command" "node" "args" (list $runner)) $merged -}}
+{{- else -}}
+{{-   $url := dig "mcp_servers" "gongfeng" "url" "https://prod.mcp.it.woa.com/gongfeng/api/mcp/mcp" $current -}}
+{{-   $merged = setValueAtPath (list "mcp_servers" "gongfeng") (dict "url" $url) $merged -}}
+{{- end -}}
 {{- if deepEqual $current $merged -}}
 {{- .chezmoi.stdin -}}
 {{- else -}}
