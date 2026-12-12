@@ -22,6 +22,7 @@ tests/
 .claude.json
 .tclaude/
 .tcodex/
+.local/share/docker-services/magpie/
 {{- end }}
 
 {{- /* personal: personal + server-personal */}}

@@ -1,0 +1,9 @@
+# Machine-specific extra mounts (e.g. devcloud Linux hosts).
+# Copy to ~/.local/share/magpie/compose.override.yaml and adjust paths as needed.
+services:
+  magpie:
+    volumes:
+      # Optional: internal plugin checkout (git@git.woa.com:vinkyli/magpie-tencent-plugin.git, branch main)
+      - /data/workspace/toolings/magpie-tencent-plugin:/opt/magpie-tencent-plugin:ro
+      # Optional: mount host codex binary (Linux hosts only)
+      - {{ .chezmoi.homeDir | replace "\\" "/" }}/.local/bin/codex:/usr/local/bin/codex:ro

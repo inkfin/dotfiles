@@ -1,0 +1,17 @@
+# Copy to ~/.local/share/magpie/.env (chmod 600) and fill in host values.
+
+# Required: secret key for Magpie Web UI login
+MAGPIE_WEB_KEY=
+
+# Optional: override pinned image tag from compose.yaml
+# MAGPIE_IMAGE=ghcr.io/yetone/magpie:0.1.6275
+
+# Optional: advertised URLs and host bind addresses
+# DevCloud example:
+# MAGPIE_WEB_URL=http://<devcloud-host>:3430
+# MAGPIE_PUBLIC_URL=http://127.0.0.1:3425
+# MAGPIE_GATEWAY_BIND=127.0.0.1
+# MAGPIE_WEB_BIND=0.0.0.0
+
+# Optional: persistent data root (defaults to ~/.local/share/magpie)
+# MAGPIE_DATA_DIR=/path/to/magpie-data

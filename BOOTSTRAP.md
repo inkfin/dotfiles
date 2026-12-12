@@ -59,7 +59,7 @@
 | Antigravity CLI (`agy`) | All | Official installer → `~/.local/bin/agy` |
 | Codex (`codex`) | All | Official installer / `brew` |
 | `tclaude`, `tcodex`, `wecom-cli` | **Work only** | Internal npm registry (`@tencent/tclaude`, `@tencent/tcodex`, `@wecom/cli`) |
-| **Magpie gateway** *(optional)* | **Work**: point to devcloud (`~/.local/scripts/magpie-claude-setup --gateway-url http://ink.devcloud.woa.com:3425`) or run locally.<br>**Personal**: not required by default (uses DeepSeek API, Codex subscription, or AGY directly). | `~/.local/scripts/magpie-claude-setup` |
+| **Magpie gateway** *(optional)* | **Work**: point to devcloud (`~/.local/scripts/magpie-claude-setup --gateway-url http://ink.devcloud.woa.com:3425`) or run locally via `~/.local/share/docker-services/magpie/README.md`.<br>**Personal**: not required by default (uses DeepSeek API, Codex subscription, or AGY directly). | `~/.local/scripts/magpie-claude-setup`, `~/.local/share/docker-services/magpie/` |
 
 ## 7. Post-Install Machine Steps
 
