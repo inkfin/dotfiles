@@ -168,6 +168,9 @@ Do NOT add plugins or heavy config to nvim.mini unless essential for daily work.
 
 ## Agent Skills — Two Homes
 
+For project templates, upstream selection and Blender team installs, see
+[project-skills](.agents/reference/project-skills.md).
+
 There are **two separate skill trees**. Do not confuse them.
 
 | Tree | Path | Deployed? | Holds |

@@ -20,3 +20,5 @@
 - [Blender Game Skills](https://github.com/majidmanzarpour/blender-game-skills) 提供分阶段检查、烘焙和重新导入脚本。
 
 这些是可选参考。复制流程不会安装工具或启动服务。
+
+[团队安装与上游版本](upstream.md) 记录 Blender、Godot 和 UE 的具体选择。

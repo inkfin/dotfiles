@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Copy a bundled project skill into one or both client directories."""
+import argparse
+from pathlib import Path
+import shutil
+import stat
+
+
+def check_path(path):
+    # Windows junctions can redirect writes even when is_symlink() is false.
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+        raise ValueError(f"Link or reparse point: {path}")
+
+
+def install(home, root, name, client):
+    catalog = home / ".local/share/project-skills/game-dev"
+    sources = {
+        "game-playtest": catalog / "game-playtest",
+        "game-asset-iteration": catalog / "game-asset-iteration",
+        "blender-image-to-3d": home / ".agents/skills/blender-image-to-3d",
+    }
+    if name not in sources:
+        raise ValueError(f"Unknown bundled skill: {name}")
+    source = sources[name]
+    if not (source / "SKILL.md").is_file():
+        raise ValueError(f"Missing skill: {source}")
+    check_path(source)
+    for item in source.rglob("*"):
+        check_path(item)
+
+    clients = {"codex": ".agents", "claude": ".claude"}
+    targets = []
+    for key, folder in clients.items():
+        if client not in ("both", key):
+            continue
+        target = root / folder / "skills" / name
+        for path in (target.parent.parent, target.parent, target):
+            check_path(path)
+            if path.exists() and (path == target or not path.is_dir()):
+                raise ValueError(f"Already exists: {path}")
+        targets.append(target)
+
+    # Preflight both clients before writing either copy.
+    for target in targets:
+        shutil.copytree(source, target, ignore=shutil.ignore_patterns(
+            "__pycache__", "*.pyc", ".DS_Store", "Thumbs.db"))
+        print(target)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("name")
+    parser.add_argument("--client", choices=("codex", "claude", "both"), required=True)
+    args = parser.parse_args()
+    try:
+        install(Path.home(), Path.cwd(), args.name, args.client)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
