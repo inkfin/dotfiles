@@ -65,6 +65,32 @@ Cleanup of a leftover target, two ways:
 `exact_` and `remove_` on the **same target** = inconsistent state; chezmoi
 errors and refuses. Pick one per target.
 
+### Pruning keys inside `modify_` templates
+
+Removing a key from the managed side of a `modify_` script does **not** remove
+it from an already-applied target: `mergeOverwrite (deepCopy $current) $managed`
+keeps anything absent from `$managed`. So if a template once wrote a partial
+block — e.g. `modelPicker.replaceBuiltInOptions` without
+`modelPicker.options` — a plain source edit leaves that invalid block on every
+machine that already applied it.
+
+Use `deleteValueAtPath PATH DICT` to prune the leftover in the same template.
+It takes the path first (dot-separated), mutates the dict, and returns it:
+
+```
+{{- $dangling := default dict (get $merged "modelPicker") -}}
+{{- if not (get $dangling "options") -}}
+{{-   $merged = deleteValueAtPath "modelPicker" $merged -}}
+{{- end -}}
+```
+
+This is a template-level migration: it runs on apply and cleans up existing
+targets, without a separate `remove_` placeholder or changelog. Guard on the
+missing sibling (`options` above) so valid blocks — e.g. ones supplied by a
+gateway setup script — are preserved. The same pattern applies to any block
+that is only written for some profiles: prune it when the profile that owned it
+is inactive.
+
 ## The two skill trees
 
 - `.agents/skills/<name>/` — repo-scoped, git-tracked, **not deployed**.

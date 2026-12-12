@@ -18,7 +18,7 @@
 {{- if eq .chezmoi.os "windows" -}}
 {{-   $python = "python" -}}
 {{- end -}}
-{{- $guardCmd := printf "%s -I %s" $python (joinPath .chezmoi.homeDir ".local/scripts/claude-bash-guard") -}}
+{{- $guardCmd := printf "%s -I %s" $python ((joinPath .chezmoi.homeDir ".local/scripts/claude-bash-guard" | replace "\\" "/") | quote) -}}
 {{- $guardEntry := dict "matcher" "Bash" "hooks" (list (dict "type" "command" "command" $guardCmd "timeout" 5)) -}}
 {{- $curHooks := default dict (get $merged "hooks") -}}
 {{- $curPre := default list (get $curHooks "PreToolUse") -}}

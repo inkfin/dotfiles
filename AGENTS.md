@@ -247,6 +247,10 @@ answers there were each paid for by a real bug.
 - **Deleting a source file leaves the target behind** — see
   [Deletions Do Not Propagate](#deletions-do-not-propagate). Always ask what
   happens to the on-disk target when removing a managed file.
+- **Prune dangling keys inside `modify_` templates** — "not written by the
+  managed side" is not the same as "deleted". Use `deleteValueAtPath` on a
+  partial block so already-applied machines get cleaned; see
+  [Pruning keys inside `modify_` templates](.agents/reference/chezmoi.md#pruning-keys-inside-modify_-templates).
 
 ## Testing
 

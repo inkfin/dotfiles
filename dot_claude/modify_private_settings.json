@@ -4,7 +4,10 @@
 {{- $curPerms := default dict (get $current "permissions") -}}
 {{- $manPerms := default dict (get $managed "permissions") -}}
 {{- $merged := mergeOverwrite (deepCopy $current) $managed -}}
-{{- $merged = setValueAtPath (list "modelPicker" "replaceBuiltInOptions") true $merged -}}
+{{- $danglingPicker := default dict (get $merged "modelPicker") -}}
+{{- if not (get $danglingPicker "options") -}}
+{{-   $merged = deleteValueAtPath "modelPicker" $merged -}}
+{{- end -}}
 {{- $curAllow := default list (get $curPerms "allow") -}}
 {{- $manAllow := default list (get $manPerms "allow") -}}
 {{- if or $curAllow $manAllow -}}
@@ -19,7 +22,7 @@
 {{- if eq .chezmoi.os "windows" -}}
 {{-   $python = "python" -}}
 {{- end -}}
-{{- $guardCmd := printf "%s -I %s" $python (joinPath .chezmoi.homeDir ".local/scripts/claude-bash-guard") -}}
+{{- $guardCmd := printf "%s -I %s" $python ((joinPath .chezmoi.homeDir ".local/scripts/claude-bash-guard" | replace "\\" "/") | quote) -}}
 {{- $guardEntry := dict "matcher" "Bash" "hooks" (list (dict "type" "command" "command" $guardCmd "timeout" 5)) -}}
 {{- $curHooks := default dict (get $merged "hooks") -}}
 {{- $curPre := default list (get $curHooks "PreToolUse") -}}
@@ -59,6 +62,7 @@
           (dict "model" "deepseek-reasoner" "label" "DeepSeek Reasoner" "description" "DeepSeek R1 via api.deepseek.com") -}}
 {{-     $merged = setValueAtPath (list "modelPicker" "options") $dsOptions $merged -}}
 {{-   end -}}
+{{-   $merged = setValueAtPath (list "modelPicker" "replaceBuiltInOptions") true $merged -}}
 {{- end -}}
 {{- if deepEqual $current $merged -}}
 {{- .chezmoi.stdin -}}

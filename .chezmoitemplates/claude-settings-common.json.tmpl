@@ -2,7 +2,7 @@
 {{- if eq .chezmoi.os "windows" -}}
 {{-   $python = "python" -}}
 {{- end -}}
-{{- $statusCmd := printf "%s -I %s" $python (joinPath .chezmoi.homeDir ".local/scripts/claude-statusline") -}}
+{{- $statusCmd := printf "%s -I %s" $python ((joinPath .chezmoi.homeDir ".local/scripts/claude-statusline" | replace "\\" "/") | quote) -}}
 {
   "permissions": {
     {{- if hasSuffix "work" .profile }}
