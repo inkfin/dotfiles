@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+"""Claude Code PreToolUse safety guard for Bash commands.
+
+Reads the PreToolUse JSON payload from stdin. Exits 0 to allow, or exits 2 with
+a short explanation on stderr to block destructive commands (e.g. recursive rm
+targeting /, /*, ~, ~/*, $HOME, or critical top-level system directories) while
+allowing normal paths such as `rm -rf /tmp/foo` or `rm -rf ~/project/build`.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import sys
+from pathlib import Path
+
+CRITICAL_ROOT_DIRS = frozenset({
+    "/bin",
+    "/boot",
+    "/dev",
+    "/etc",
+    "/home",
+    "/lib",
+    "/lib64",
+    "/opt",
+    "/proc",
+    "/root",
+    "/sbin",
+    "/sys",
+    "/usr",
+    "/var",
+})
+
+ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
+
+# Wrappers that forward execution to a subsequent command token.
+SIMPLE_WRAPPERS = frozenset({"command", "builtin", "noglob", "nohup", "time"})
+OPT_WRAPPERS = {
+    "sudo": {"-u", "-g", "-h", "-p", "-C", "-T", "-r", "-t"},
+    "env": {"-u", "-C", "-S"},
+    "nice": {"-n"},
+    "timeout": {"-k", "-s", "--kill-after", "--signal"},
+    "stdbuf": {"-i", "-o", "-e"},
+}
+SHELL_BINARIES = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
+
+
+def split_commands(command: str) -> list[str]:
+    """Split a shell command string on control operators while respecting quotes."""
+    segments: list[str] = []
+    buf: list[str] = []
+    in_single = False
+    in_double = False
+    escaped = False
+    paren_depth = 0
+    i = 0
+    n = len(command)
+
+    while i < n:
+        ch = command[i]
+        if escaped:
+            buf.append(ch)
+            escaped = False
+            i += 1
+            continue
+        if ch == "\\" and not in_single:
+            buf.append(ch)
+            escaped = True
+            i += 1
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == '"' and not in_single:
+            in_double = not in_double
+            buf.append(ch)
+            i += 1
+            continue
+
+        if not in_single and not in_double:
+            if ch == "(" :
+                paren_depth += 1
+                buf.append(ch)
+                i += 1
+                continue
+            if ch == ")" and paren_depth > 0:
+                paren_depth -= 1
+                buf.append(ch)
+                i += 1
+                continue
+            if paren_depth == 0:
+                two = command[i : i + 2]
+                if two in ("&&", "||"):
+                    seg = "".join(buf).strip()
+                    if seg:
+                        segments.append(seg)
+                    buf = []
+                    i += 2
+                    continue
+                if ch in (";", "|", "&", "\n"):
+                    seg = "".join(buf).strip()
+                    if seg:
+                        segments.append(seg)
+                    buf = []
+                    i += 1
+                    continue
+
+        buf.append(ch)
+        i += 1
+
+    tail = "".join(buf).strip()
+    if tail:
+        segments.append(tail)
+    return segments
+
+
+def extract_substitutions(command: str) -> list[str]:
+    """Extract inner commands from $(...) and `...` substitutions."""
+    subs: list[str] = []
+    in_single = False
+    escaped = False
+    i = 0
+    n = len(command)
+
+    while i < n:
+        ch = command[i]
+        if escaped:
+            escaped = False
+            i += 1
+            continue
+        if ch == "\\" and not in_single:
+            escaped = True
+            i += 1
+            continue
+        if ch == "'":
+            in_single = not in_single
+            i += 1
+            continue
+        if not in_single and ch == "$" and i + 1 < n and command[i + 1] == "(":
+            depth = 1
+            j = i + 2
+            while j < n and depth > 0:
+                if command[j] == "\\" and j + 1 < n:
+                    j += 2
+                    continue
+                if command[j] == "(":
+                    depth += 1
+                elif command[j] == ")":
+                    depth -= 1
+                j += 1
+            inner = command[i + 2 : j - 1].strip()
+            if inner:
+                subs.append(inner)
+            i = j
+            continue
+        if not in_single and ch == "`":
+            j = i + 1
+            while j < n and command[j] != "`":
+                if command[j] == "\\" and j + 1 < n:
+                    j += 2
+                    continue
+                j += 1
+            inner = command[i + 1 : j].strip()
+            if inner:
+                subs.append(inner)
+            i = j + 1
+            continue
+        i += 1
+    return subs
+
+
+def tokenize(segment: str) -> list[str]:
+    try:
+        return shlex.split(segment, posix=True)
+    except ValueError:
+        return segment.split()
+
+
+def strip_wrappers(tokens: list[str]) -> list[str]:
+    """Strip leading env assignments and transparent command wrappers."""
+    idx = 0
+    n = len(tokens)
+    while idx < n:
+        tok = tokens[idx]
+        if ENV_ASSIGN_RE.match(tok):
+            idx += 1
+            continue
+        base = os.path.basename(tok)
+        if base in SIMPLE_WRAPPERS:
+            idx += 1
+            continue
+        if base in OPT_WRAPPERS:
+            opts_with_arg = OPT_WRAPPERS[base]
+            idx += 1
+            while idx < n and tokens[idx].startswith("-"):
+                opt = tokens[idx]
+                idx += 1
+                if opt == "--":
+                    break
+                if opt in opts_with_arg and idx < n:
+                    idx += 1
+            # `timeout` takes a positional duration argument before the command.
+            if base == "timeout" and idx < n:
+                idx += 1
+            continue
+        break
+    return tokens[idx:]
+
+
+def normalize_target(raw: str) -> str:
+    """Collapse repeated slashes while keeping trailing wildcard semantics."""
+    collapsed = re.sub(r"/+", "/", raw.strip())
+    if collapsed != "/" and collapsed.endswith("/"):
+        collapsed = collapsed.rstrip("/")
+    return collapsed
+
+
+def is_dangerous_rm_target(raw: str, home_dir: str) -> str | None:
+    """Return a reason string if raw targets root, home, or a critical top-level dir."""
+    if not raw:
+        return None
+
+    norm = normalize_target(raw)
+
+    # Root directory and root wildcards (/, /*, /., /.., /.*)
+    if norm in ("/", "/*", "/.", "/..", "/.*"):
+        return f"refusing recursive rm on root target '{raw}'"
+
+    # Home directory via tilde or $HOME / ${HOME}
+    home_patterns = {
+        "~",
+        "~/*",
+        "~/.",
+        "~/.*",
+        "$HOME",
+        "${HOME}",
+        "$HOME/*",
+        "${HOME}/*",
+        "$HOME/.",
+        "${HOME}/.",
+        "$HOME/.*",
+        "${HOME}/.*",
+    }
+    if norm in home_patterns:
+        return f"refusing recursive rm on home target '{raw}'"
+
+    # Resolved home directory itself (e.g. /data/home/user or /data/home/user/*)
+    home_norm = normalize_target(home_dir)
+    if home_norm and home_norm != "/":
+        if norm in (home_norm, f"{home_norm}/*", f"{home_norm}/.", f"{home_norm}/.*"):
+            return f"refusing recursive rm on home directory '{raw}'"
+
+    # Critical top-level system directories directly (not subpaths)
+    if norm in CRITICAL_ROOT_DIRS:
+        return f"refusing recursive rm on system directory '{raw}'"
+    for crit in CRITICAL_ROOT_DIRS:
+        if norm in (f"{crit}/*", f"{crit}/.", f"{crit}/.*"):
+            return f"refusing recursive rm on system directory '{raw}'"
+
+    return None
+
+
+def check_rm(tokens: list[str], home_dir: str) -> str | None:
+    recursive = False
+    end_of_opts = False
+    targets: list[str] = []
+
+    for tok in tokens[1:]:
+        if not end_of_opts and tok == "--":
+            end_of_opts = True
+            continue
+        if not end_of_opts and tok.startswith("--"):
+            if tok == "--recursive":
+                recursive = True
+            continue
+        if not end_of_opts and tok.startswith("-") and len(tok) > 1:
+            flags = tok[1:]
+            if "r" in flags or "R" in flags:
+                recursive = True
+            continue
+        targets.append(tok)
+
+    if not recursive:
+        return None
+
+    for target in targets:
+        reason = is_dangerous_rm_target(target, home_dir)
+        if reason:
+            return reason
+    return None
+
+
+def check_segment(segment: str, home_dir: str, depth: int = 0) -> str | None:
+    if depth > 4:
+        return None
+
+    tokens = strip_wrappers(tokenize(segment))
+    if not tokens:
+        return None
+
+    cmd = os.path.basename(tokens[0])
+
+    # Recursively inspect `sh -c "..."`, `bash -lc "..."`, etc.
+    if cmd in SHELL_BINARIES:
+        for idx, tok in enumerate(tokens[1:], start=1):
+            if tok == "--":
+                break
+            if tok.startswith("-") and not tok.startswith("--") and "c" in tok[1:]:
+                if idx + 1 < len(tokens):
+                    return check_command(tokens[idx + 1], home_dir, depth + 1)
+                break
+
+    if cmd == "rm":
+        return check_rm(tokens, home_dir)
+
+    if cmd == "mkfs" or cmd.startswith("mkfs."):
+        return f"refusing disk formatting command '{cmd}'"
+
+    if cmd == "dd":
+        for tok in tokens[1:]:
+            if tok.startswith("of=/dev/") and tok != "of=/dev/null":
+                return f"refusing raw device write '{tok}'"
+
+    if cmd == "chmod":
+        recursive = any(
+            tok == "--recursive" or (tok.startswith("-") and not tok.startswith("--") and "R" in tok[1:])
+            for tok in tokens[1:]
+        )
+        if recursive and "777" in tokens[1:]:
+            for tok in tokens[1:]:
+                if normalize_target(tok) == "/":
+                    return "refusing recursive chmod 777 on '/'"
+
+    if cmd in ("shutdown", "reboot", "poweroff", "halt"):
+        return f"refusing host power command '{cmd}'"
+
+    if cmd == "git" and len(tokens) >= 2:
+        # Find subcommand (skip global git flags like -C <dir>)
+        sub_idx = 1
+        while sub_idx < len(tokens) and tokens[sub_idx].startswith("-"):
+            flag = tokens[sub_idx]
+            sub_idx += 1
+            if flag in ("-C", "-c", "--git-dir", "--work-tree") and sub_idx < len(tokens):
+                sub_idx += 1
+        if sub_idx < len(tokens) and tokens[sub_idx] == "push":
+            push_args = tokens[sub_idx + 1 :]
+            is_force = any(a in ("-f", "--force") for a in push_args)
+            targets_protected = any(
+                a in ("main", "master") or a.endswith(":main") or a.endswith(":master")
+                for a in push_args
+            )
+            if is_force and targets_protected:
+                return "refusing force push to main/master"
+
+    return None
+
+
+def check_command(command: str, home_dir: str | None = None, depth: int = 0) -> str | None:
+    if home_dir is None:
+        home_dir = str(Path.home())
+
+    for segment in split_commands(command):
+        reason = check_segment(segment, home_dir, depth)
+        if reason:
+            return reason
+
+    for sub in extract_substitutions(command):
+        reason = check_command(sub, home_dir, depth + 1)
+        if reason:
+            return reason
+
+    return None
+
+
+def main() -> int:
+    try:
+        payload = json.load(sys.stdin)
+    except Exception:
+        return 0
+
+    if payload.get("tool_name") != "Bash":
+        return 0
+
+    tool_input = payload.get("tool_input") or {}
+    command = tool_input.get("command")
+    if not isinstance(command, str) or not command.strip():
+        return 0
+
+    reason = check_command(command)
+    if reason:
+        sys.stderr.write(f"Blocked by claude-bash-guard: {reason}\n")
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

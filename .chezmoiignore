@@ -93,6 +93,7 @@ AppData/
 .config/kitty/
 .local/scripts/*
 !.local/scripts/ai-commit-msg*
+!.local/scripts/claude-bash-guard
 !.local/scripts/claude-statusline
 !.local/scripts/herdr-split-open*
 !.local/scripts/magpie-claude-setup*

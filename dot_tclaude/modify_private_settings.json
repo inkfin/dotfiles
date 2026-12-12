@@ -14,6 +14,28 @@
 {{- if or $curDeny $manDeny -}}
 {{-   $merged = setValueAtPath (list "permissions" "deny") (uniq (concat $curDeny $manDeny)) $merged -}}
 {{- end -}}
+{{- $python := "python3" -}}
+{{- if eq .chezmoi.os "windows" -}}
+{{-   $python = "python" -}}
+{{- end -}}
+{{- $guardCmd := printf "%s -I %s" $python (joinPath .chezmoi.homeDir ".local/scripts/claude-bash-guard") -}}
+{{- $guardEntry := dict "matcher" "Bash" "hooks" (list (dict "type" "command" "command" $guardCmd "timeout" 5)) -}}
+{{- $curHooks := default dict (get $merged "hooks") -}}
+{{- $curPre := default list (get $curHooks "PreToolUse") -}}
+{{- $newPre := list -}}
+{{- $foundGuard := false -}}
+{{- range $entry := $curPre -}}
+{{-   if contains "claude-bash-guard" ($entry | toJson) -}}
+{{-     $newPre = append $newPre $guardEntry -}}
+{{-     $foundGuard = true -}}
+{{-   else -}}
+{{-     $newPre = append $newPre $entry -}}
+{{-   end -}}
+{{- end -}}
+{{- if not $foundGuard -}}
+{{-   $newPre = append $newPre $guardEntry -}}
+{{- end -}}
+{{- $merged = setValueAtPath (list "hooks" "PreToolUse") $newPre $merged -}}
 {{- if deepEqual $current $merged -}}
 {{- .chezmoi.stdin -}}
 {{- else -}}

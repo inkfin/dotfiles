@@ -10,22 +10,6 @@
       "mcp__gongfeng"
     ],
     {{- end }}
-    "deny": [
-      "Bash(rm -rf /)",
-      "Bash(rm -rf ~)",
-      "Bash(rm -rf $HOME)",
-      "Bash(mkfs*)",
-      "Bash(dd *of=/dev/*)",
-      "Bash(shutdown*)",
-      "Bash(reboot*)",
-      "Bash(poweroff*)",
-      "Bash(halt*)",
-      "Bash(chmod -R 777 /)",
-      "Bash(git push --force origin main*)",
-      "Bash(git push -f origin main*)",
-      "Bash(git push --force origin master*)",
-      "Bash(git push -f origin master*)"
-    ],
     "defaultMode": "bypassPermissions"
   },
   "statusLine": {
