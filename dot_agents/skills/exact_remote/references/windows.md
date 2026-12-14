@@ -1,6 +1,7 @@
 # Windows hosts — FAQ & gotchas
 
-Machine-specific paths/versions live in `~/.local/share/remote/hosts.md`.
+Machine-specific paths/versions live in each host's own `~/.agents/host.md`
+(on Windows: `%USERPROFILE%\.agents\host.md`, symlinked into WSL `~/.agents/host.md`).
 This file holds **recurring problem → fix** patterns seen across Windows hosts.
 
 ## SSH / SFTP

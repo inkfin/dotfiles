@@ -65,22 +65,27 @@ Windows SSH for explicit administration. Do the remote work yourself.
 - **Workstation tasks and client joint-debug:** prefer `win-workstation-wsl`.
 - **Linux / Unix hosts:** use `remote` or SSH/SCP.
 
-## Machine-local inventory (untracked)
+## Host inventory (single source of truth per host)
 
-Host-specific and project-specific facts (project roots, engine types, active
-branches, tool paths, machine quirks) live in:
+Each machine owns its own untracked `~/.agents/host.md` as the **single source
+of truth** for that machine's facts (project roots, engine types, active
+branches, tool paths, local services, build commands, and machine quirks). Do
+**not** maintain a caller-side `~/.local/share/remote/hosts.md` duplicating
+other hosts' facts — multi-machine access causes truth drift.
 
-```
-~/.local/share/remote/hosts.md
-```
-
-This file is **machine-local and not tracked in dotfiles**:
-- **Read it first** when starting work on a remote host so you don't guess
-  project paths, engines, or branches.
-- **Update it anytime** you discover or change a project path, branch layout,
-  installed tool, or host quirk (create the file if missing).
-- Keep company/project paths, internal IPs, and machine-specific notes in
-  `~/.local/share/remote/hosts.md` — never put them in this skill file.
+- **Read the target host's own `~/.agents/host.md` first** before guessing
+  paths, engines, or branches:
+  - Unix / WSL alias: `remote get <host> .agents/host.md`
+  - Native Windows (`*-admin`): `ssh -T <host> 'type %USERPROFILE%\.agents\host.md'`
+- **Update it on the target host** whenever you discover or change a project
+  path, branch layout, installed tool, or host quirk.
+- **Windows + WSL dual-environment hosts:** keep
+  `C:\Users\<user>\.agents\host.md` as the canonical file and symlink WSL
+  `~/.agents/host.md` → `/mnt/c/Users/<user>/.agents/host.md` so Windows and
+  WSL agents share one file.
+- **SSH routing** (aliases, IPs, ports, `ProxyJump`) lives in `~/.ssh/config`.
+  Keep company/project paths, internal IPs, and machine-specific notes out of
+  this skill file.
 
 ### Troubleshooting FAQs (read before debugging a recurring symptom)
 
@@ -94,8 +99,8 @@ Problems are grouped by **where the fix must be applied**, not by host name:
   non-interactive `!` shell cannot prompt, background-task timeouts,
   file-transfer rules, ssh config/alias changes, sub-agent dispatch.
 
-Machine-specific facts (paths, IPs, versions, aliases) stay in `hosts.md`;
-**problem → fix patterns** go in these reference files.
+Machine-specific facts (paths, IPs, versions, quirks) stay in each host's own
+`~/.agents/host.md`; **problem → fix patterns** go in these reference files.
 
 ## When to use
 
@@ -123,7 +128,8 @@ Do **not** use this skill for:
 | `win-build-admin`, `win-workstation-admin` | `36000` | Native Windows SSH for explicit administration |
 
 See [WSL SSH setup](references/wsl-ssh.md) for provisioning, token verification,
-and migration. Look up paths and SSH routing in `~/.local/share/remote/hosts.md`.
+and migration. Look up SSH routing in `~/.ssh/config` and host-specific paths
+in the target host's own `~/.agents/host.md`.
 
 Run Linux commands and transfer files with `remote`. A Windows drive such as
 `D:` usually appears at `/mnt/d`. Use `wslpath -w` to pass an absolute Windows
