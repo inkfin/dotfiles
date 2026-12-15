@@ -109,6 +109,12 @@ This file holds **recurring problem → fix** patterns seen across Windows hosts
   change and what verification to run, including non-default ports.
 - `cursor-agent` (workstation): `-p --trust --yolo --approve-mcps --workspace
   <path> --model <model> --output-format text '<prompt>'`.
+- **`tclaude` fails with `daemon: gateway bind failed ... (os error 10013)`:**
+  Windows/Hyper-V/WSL NAT dynamically reserves TCP port ranges
+  (`netsh interface ipv4 show excludedportrange protocol=tcp`). If the cached
+  port in `%USERPROFILE%\.tclaude\tcli\daemon\port` falls inside an excluded
+  range after reboot, remove `%USERPROFILE%\.tclaude\tcli\daemon\port` and
+  `metadata.json` so `tclaude` binds a fresh port.
 
 ## Misc
 
@@ -122,3 +128,19 @@ This file holds **recurring problem → fix** patterns seen across Windows hosts
   TcpClient with a short timeout or `cmd /c net view`, and wrap with `timeout`.
 - `Read-Host -AsSecureString` + `[Marshal]::PtrToStringAuto` works for prompts
   in a real console; `read -s` under `!` (non-interactive shell) reads empty.
+- **Detached background jobs over WSL SSH:** PowerShell `Start-Process` spawned
+  from a non-interactive WSL SSH session gets torn down when SSH exits. Launch
+  long jobs from WSL with `setsid "$CHEZMOI_WINDOWS_PWSH" -NoProfile -NonInteractive -File ... </dev/null >... 2>&1 &`
+  (or use `remote dispatch --detach`).
+- **Watching Windows logs from WSL without file locks:** `tail -F` running in
+  WSL holds an open handle that can block Windows writers or deletion. Use a
+  lock-free loop (`wc -l` + `tail -n +N` every few seconds) inside `Monitor`.
+- **Disconnected Windows desktop sessions & black captures:** When `query session`
+  shows the user session as `Disc`, DWM stops compositing and both `gdigrab`
+  and swapchain backbuffer `ReadPixels` produce solid black frames (while still
+  exiting `0`). For headless Unity/DX11 video capture, render cameras explicitly
+  to an offscreen `RenderTexture` and pipe RGB24 frames to `ffmpeg`, and always
+  verify with `ffmpeg -vf blackdetect`.
+- **WSL `DOCKER_HOST` pointing at Colima:** If `docker ps` in WSL fails trying
+  to dial `~/.colima/default/docker.sock`, override with
+  `DOCKER_HOST=unix:///var/run/docker.sock` (or `env -u DOCKER_HOST`).

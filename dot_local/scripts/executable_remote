@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SSH wrapper for agents and scripts: run commands and move files on a remote host.
+"""SSH wrapper for agents and scripts: run commands, move files, and dispatch remote agents.
 
 Uses BatchMode SSH (no password prompts). Prefer Host aliases from ~/.ssh/config.
 
@@ -7,8 +7,9 @@ Examples:
   remote run workbox -- journalctl -u myapp -n 200 --no-pager
   remote run workbox --cwd /var/log -- ls -lt
   remote get workbox /var/log/app/error.log
-  remote get workbox ~/notes.md -o /tmp/notes.md
+  remote get workbox .agents/host.md -o /tmp/host.md
   remote put workbox ./fix.sh /tmp/fix.sh
+  remote dispatch win-build-wsl --prompt-file /tmp/task.md --cwd 'D:\\Kihan\\tmp'
 """
 
 from __future__ import annotations
@@ -17,12 +18,21 @@ import argparse
 import shlex
 import subprocess
 import sys
+import tempfile
+import time
+import uuid
 from pathlib import Path
 
 
 CONTROL_DIR = Path.home() / ".cache" / "remote-ssh"
 DEFAULT_CONNECT_TIMEOUT = "10"
 DEFAULT_ALIVE_INTERVAL = "30"
+
+DEFAULT_MODELS = {
+    "tclaude": "claude-hy4flash[1m]",
+    "tcodex": "claude-hy4flash[1m]",
+    "cursor-agent": "cursor-grok-4.7",
+}
 
 
 def ssh_base(host: str) -> list[str]:
@@ -104,6 +114,205 @@ def cmd_put(args: argparse.Namespace) -> int:
     return subprocess.call([*scp_base(), "--", str(local), dest])
 
 
+def _ps_quote(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _build_windows_runner_ps1(
+    agent: str,
+    model: str,
+    cwd: str | None,
+    prompt_win: str,
+    log_win: str,
+    done_win: str,
+) -> str:
+    lines = [
+        "$ErrorActionPreference = 'Continue'",
+        f"$prompt = Get-Content -LiteralPath {_ps_quote(prompt_win)} -Raw -Encoding UTF8",
+    ]
+    if cwd:
+        lines.append(f"Set-Location -LiteralPath {_ps_quote(cwd)}")
+
+    if agent == "tclaude":
+        invoke = f"& tclaude -p --model {_ps_quote(model)} $prompt"
+    elif agent == "tcodex":
+        invoke = f"& tcodex -p --model {_ps_quote(model)} $prompt"
+    elif agent == "cursor-agent":
+        ws = cwd or "."
+        invoke = (
+            f"& cursor-agent -p --trust --yolo --approve-mcps "
+            f"--workspace {_ps_quote(ws)} --model {_ps_quote(model)} "
+            f"--output-format text $prompt"
+        )
+    else:
+        die(f"remote dispatch: unsupported agent {agent!r}")
+
+    lines.extend([
+        f"{invoke} > {_ps_quote(log_win)} 2>&1",
+        "$rc = $LASTEXITCODE",
+        "if ($null -eq $rc) { $rc = 0 }",
+        f"Set-Content -LiteralPath {_ps_quote(done_win)} -Value $rc -Encoding ASCII",
+        "exit $rc",
+        "",
+    ])
+    return "\n".join(lines)
+
+
+def _ssh_capture(host: str, script: str) -> subprocess.CompletedProcess[str]:
+    argv = [*ssh_base(host), shlex.join(["bash", "-lc", script])]
+    return subprocess.run(argv, text=True, capture_output=True)
+
+
+def cmd_dispatch(args: argparse.Namespace) -> int:
+    if bool(args.prompt) == bool(args.prompt_file):
+        die("remote dispatch: pass exactly one of --prompt or --prompt-file")
+
+    if args.prompt_file:
+        pf = Path(args.prompt_file)
+        if not pf.is_file():
+            die(f"remote dispatch: prompt file not found: {pf}", code=1)
+        prompt_text = pf.read_text(encoding="utf-8")
+    else:
+        prompt_text = args.prompt
+
+    agent = args.agent
+    model = args.model or DEFAULT_MODELS[agent]
+    job_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
+
+    # Probe remote host: detect WSL Windows-interop mode and verify standard token.
+    probe = _ssh_capture(
+        args.host,
+        """
+        if [ -n "${CHEZMOI_WINDOWS_PWSH:-}" ]; then
+          if ! test -S "${WSL_INTEROP:-}" || ! ss -xlH | grep -F -- " $WSL_INTEROP " >/dev/null; then
+            echo "ERR:WSL interop socket not listening: ${WSL_INTEROP:-unset}" >&2
+            exit 1
+          fi
+          "$CHEZMOI_WINDOWS_PWSH" -NoProfile -NonInteractive \
+            -File "$CHEZMOI_WINDOWS_TOKEN_CHECK" -ExpectedSid "$CHEZMOI_WINDOWS_OWNER_SID" >&2
+          win_temp=$("$CHEZMOI_WINDOWS_PWSH" -NoProfile -NonInteractive -Command '[Console]::Out.Write($env:TEMP)')
+          wsl_temp=$(wslpath -u "$win_temp")
+          printf 'MODE=wsl\nWSL_TEMP=%s\n' "$wsl_temp"
+        else
+          printf 'MODE=unix\nWSL_TEMP=/tmp\n'
+        fi
+        """,
+    )
+    if probe.returncode != 0:
+        if probe.stderr:
+            sys.stderr.write(probe.stderr)
+        die(f"remote dispatch: host probe/token check failed on {args.host}", code=probe.returncode)
+
+    meta: dict[str, str] = {}
+    for line in probe.stdout.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            meta[k.strip()] = v.strip()
+
+    mode = meta.get("MODE", "unix")
+    base_dir = args.remote_dir or f"{meta.get('WSL_TEMP', '/tmp')}/remote-dispatch/{job_id}"
+
+    # Create remote job directory and resolve Windows paths if on WSL.
+    mk = _ssh_capture(
+        args.host,
+        f"mkdir -p {shlex.quote(base_dir)} && "
+        + (
+            f"wslpath -w {shlex.quote(base_dir)}"
+            if mode == "wsl"
+            else f"printf '%s\\n' {shlex.quote(base_dir)}"
+        ),
+    )
+    if mk.returncode != 0:
+        sys.stderr.write(mk.stderr)
+        die("remote dispatch: failed to create remote job directory", code=mk.returncode)
+    win_dir = mk.stdout.strip().splitlines()[-1]
+
+    remote_prompt = f"{base_dir}/prompt.txt"
+    remote_log = f"{base_dir}/output.log"
+    remote_done = f"{base_dir}/exit.code"
+
+    with tempfile.TemporaryDirectory(prefix="remote-dispatch-") as td:
+        local_prompt = Path(td) / "prompt.txt"
+        local_prompt.write_text(prompt_text, encoding="utf-8")
+        if subprocess.call([*scp_base(), "--", str(local_prompt), f"{args.host}:{remote_prompt}"]) != 0:
+            die("remote dispatch: failed to upload prompt.txt", code=1)
+
+        if mode == "wsl":
+            prompt_win = f"{win_dir}\\prompt.txt"
+            log_win = f"{win_dir}\\output.log"
+            done_win = f"{win_dir}\\exit.code"
+            runner_win = f"{win_dir}\\run.ps1"
+            remote_runner = f"{base_dir}/run.ps1"
+
+            local_runner = Path(td) / "run.ps1"
+            local_runner.write_text(
+                _build_windows_runner_ps1(agent, model, args.cwd, prompt_win, log_win, done_win),
+                encoding="utf-8",
+            )
+            if subprocess.call([*scp_base(), "--", str(local_runner), f"{args.host}:{remote_runner}"]) != 0:
+                die("remote dispatch: failed to upload run.ps1", code=1)
+
+            if args.detach:
+                launch = _ssh_capture(
+                    args.host,
+                    f'setsid "$CHEZMOI_WINDOWS_PWSH" -NoProfile -NonInteractive '
+                    f'-File {shlex.quote(runner_win)} </dev/null >/dev/null 2>&1 &',
+                )
+                if launch.returncode != 0:
+                    sys.stderr.write(launch.stderr)
+                    return launch.returncode
+                print(f"JOB_DIR={base_dir}")
+                print(f"LOG_PATH={remote_log}")
+                print(f"DONE_FILE={remote_done}")
+                return 0
+
+            run_cmd = (
+                f'exec "$CHEZMOI_WINDOWS_PWSH" -NoProfile -NonInteractive '
+                f'-File {shlex.quote(runner_win)}'
+            )
+        else:
+            # Native Unix host: avoid WSL/Windows Scoop shims by preferring ~/.local/bin.
+            agent_bin = f"$HOME/.local/bin/{agent}"
+            cwd_part = f"cd {shlex.quote(args.cwd)} && " if args.cwd else ""
+            if agent in ("tclaude", "tcodex"):
+                inv = (
+                    f'BIN={agent_bin}; [ -x "$BIN" ] || BIN={shlex.quote(agent)}; '
+                    f'"$BIN" -p --model {shlex.quote(model)} "$(cat {shlex.quote(remote_prompt)})"'
+                )
+            else:
+                inv = (
+                    f'{shlex.quote(agent)} -p --trust --yolo --approve-mcps '
+                    f'--model {shlex.quote(model)} --output-format text '
+                    f'"$(cat {shlex.quote(remote_prompt)})"'
+                )
+            shell_body = (
+                f"{cwd_part}({inv}) >{shlex.quote(remote_log)} 2>&1; "
+                f"rc=$?; printf '%s\\n' \"$rc\" >{shlex.quote(remote_done)}; exit $rc"
+            )
+            if args.detach:
+                launch = _ssh_capture(
+                    args.host,
+                    f"setsid bash -lc {shlex.quote(shell_body)} </dev/null >/dev/null 2>&1 &",
+                )
+                if launch.returncode != 0:
+                    sys.stderr.write(launch.stderr)
+                    return launch.returncode
+                print(f"JOB_DIR={base_dir}")
+                print(f"LOG_PATH={remote_log}")
+                print(f"DONE_FILE={remote_done}")
+                return 0
+            run_cmd = shell_body
+
+    rc = subprocess.call([*ssh_base(args.host), shlex.join(["bash", "-lc", run_cmd])])
+    # Print captured log to stdout (avoids hanging SSH stdout on background daemon handles).
+    subprocess.call([*ssh_base(args.host), shlex.join(["cat", "--", remote_log])])
+    if args.report:
+        out = Path(args.report)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.call([*scp_base(), "--", f"{args.host}:{remote_log}", str(out)])
+    return rc
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="remote",
@@ -132,6 +341,33 @@ def build_parser() -> argparse.ArgumentParser:
     put.add_argument("local_path")
     put.add_argument("remote_path")
     put.set_defaults(func=cmd_put)
+
+    dispatch = sub.add_parser(
+        "dispatch",
+        help="Dispatch a self-contained task to a remote machine-local agent (tclaude/tcodex/cursor-agent)",
+    )
+    dispatch.add_argument("host", help="SSH host or Host alias from ~/.ssh/config (prefer *-wsl for Windows)")
+    dispatch.add_argument(
+        "--agent",
+        choices=("tclaude", "tcodex", "cursor-agent"),
+        default="tclaude",
+        help="Remote agent binary (default: tclaude)",
+    )
+    dispatch.add_argument(
+        "--model",
+        help="Explicit model override (default: claude-hy4flash[1m] for tclaude/tcodex, cursor-grok-4.7 for cursor-agent)",
+    )
+    dispatch.add_argument("--cwd", help="Remote working directory (Windows path for *-wsl)")
+    dispatch.add_argument("--prompt", help="Inline prompt text")
+    dispatch.add_argument("--prompt-file", help="Local file containing the prompt")
+    dispatch.add_argument("--remote-dir", help="Optional remote staging directory (default: remote TEMP/remote-dispatch/<id>)")
+    dispatch.add_argument("--report", help="Local path to save the remote output.log after synchronous completion")
+    dispatch.add_argument(
+        "--detach",
+        action="store_true",
+        help="Start detached via setsid and print JOB_DIR / LOG_PATH / DONE_FILE for Monitor",
+    )
+    dispatch.set_defaults(func=cmd_dispatch)
 
     return p
 
