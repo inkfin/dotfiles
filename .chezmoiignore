@@ -23,6 +23,9 @@ tests/
 .tclaude/
 .tcodex/
 .local/share/docker-services/magpie/
+.agents/skills/remote/
+.claude/skills/remote
+.local/scripts/remote
 {{- end }}
 
 {{- /* personal: personal + server-personal */}}
