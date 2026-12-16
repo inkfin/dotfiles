@@ -18,12 +18,10 @@
 - **Environment**: `{{ $envKind }}` (`{{ .chezmoi.os }}/{{ .chezmoi.arch }}`)
 - **Profile**: `{{ .profile }}`
 
-## Workspace & Repo Router
+## Local workspace paths
 
-<!-- Record local paths for frequently used repos on this machine -->
+<!-- Record custom checkout paths and local-only repos here. See ~/.agents/reference/repo-router.md for defaults. -->
 - Chezmoi: `{{ .chezmoi.sourceDir }}`
-- WorkNotes: `{{ joinPath .chezmoi.homeDir "WorkNotes" }}`
-- Learning Notes: `{{ joinPath .chezmoi.homeDir "Notes" }}`
 
 ## Local Gateways & Services
 
