@@ -24,6 +24,7 @@ tests/
 .tcodex/
 .local/share/docker-services/magpie/
 .agents/skills/remote/
+.agents/reference/video-bugs.md
 .claude/skills/remote
 .local/scripts/remote
 {{- end }}

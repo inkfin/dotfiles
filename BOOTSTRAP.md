@@ -63,7 +63,11 @@
 
 ## 7. Post-Install Machine Steps
 
-1. Use `~/.agents/host.md` for local-only repositories, gateways, and host quirks.
-2. For registered repos, edit only **Actual path** in `~/.agents/reference/repo-router.md` when a checkout differs from the default. Move any existing overrides from `host.md` there. Leave the column blank to follow the recommended path.
-   To register or update repos, edit `dot_agents/reference/modify_repo-router.md` in the chezmoi source. Keep each repo name stable so `chezmoi apply` can match local paths across updates.
+1. For a nonstandard checkout, add a line like `- Notes: ~/Documents/Notes` to
+   `~/.agents/host.md`. This local file also holds gateways and machine quirks.
+   If upgrading from the old table, copy any nonempty **Actual path** values
+   there before applying the update.
+2. Register shared repos in `dot_agents/reference/repo-router.md.tmpl`. Each
+   harness reads the same short index from `dot_agents/AGENTS.md`. Agents read
+   the registry and local notes on demand.
 3. On Windows WSL: run `dot_local/scripts/executable_setup-wsl-ssh.ps1` / `executable_start-wsl-sshd.sh` per `dot_agents/skills/exact_remote/references/wsl-ssh.md`.
