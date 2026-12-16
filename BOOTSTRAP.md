@@ -63,6 +63,7 @@
 
 ## 7. Post-Install Machine Steps
 
-1. Fill in `~/.agents/host.md` with local workspace paths, gateways, and host quirks.
-2. Follow `~/.agents/reference/repo-router.md` to locate or clone repositories on first use. Record custom checkout paths in `~/.agents/host.md`.
+1. Use `~/.agents/host.md` for local-only repositories, gateways, and host quirks.
+2. For registered repos, edit only **Actual path** in `~/.agents/reference/repo-router.md` when a checkout differs from the default. Move any existing overrides from `host.md` there. Leave the column blank to follow the recommended path.
+   To register or update repos, edit `dot_agents/reference/modify_repo-router.md` in the chezmoi source. Keep each repo name stable so `chezmoi apply` can match local paths across updates.
 3. On Windows WSL: run `dot_local/scripts/executable_setup-wsl-ssh.ps1` / `executable_start-wsl-sshd.sh` per `dot_agents/skills/exact_remote/references/wsl-ssh.md`.
