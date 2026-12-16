@@ -64,5 +64,5 @@
 ## 7. Post-Install Machine Steps
 
 1. Fill in `~/.agents/host.md` with local workspace paths, gateways, and host quirks.
-2. Clone a single global copy of `~/WorkNotes` and `~/Notes` per `~/.agents/AGENTS.md` (do not duplicate per workspace).
+2. Leave Git repositories such as WorkNotes and Notes for first use. Follow the routing rules in `~/.agents/AGENTS.md` and record any custom checkout paths in `~/.agents/host.md`.
 3. On Windows WSL: run `dot_local/scripts/executable_setup-wsl-ssh.ps1` / `executable_start-wsl-sshd.sh` per `dot_agents/skills/exact_remote/references/wsl-ssh.md`.

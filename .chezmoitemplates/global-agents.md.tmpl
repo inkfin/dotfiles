@@ -19,16 +19,29 @@
 | --- | --- | --- |
 | Local machine paths, gateways, quirks | `~/.agents/host.md` | Untracked, per-host single source of truth. Read & update freely (for remote hosts, read theirs). |
 | Global harness, skills, dotfiles, fresh-machine setup | `~/.local/share/chezmoi` | See `AGENTS.md` and `BOOTSTRAP.md`. |
-| Compute Farm, Modal scheduling, batch game simulations and RL rollouts | `https://github.com/inkfin/compute-farm.git` (recommended path `~/dev/Code/compute-farm`) | Reuse an existing checkout (check `~/.agents/host.md`). Otherwise clone to the recommended path on first use. Start with the repo's `AGENTS.md` and `README.md`. |
-{{- if $isWork }}
-| Work memory & task hub | `~/WorkNotes` (`git@git.woa.com:finkzhang/WorkNotes.git`) | Follow `~/WorkNotes/AGENTS.md`. |
-{{- else }}
-| Personal memory & logs | `~/WorkNotes` (`git@github.com:inkfin/WorkNotes.git`) | — |
-{{- end }}
-| Learning notes | `~/Notes` (`git@github.com:inkfin/Notes.git`) | **Study only.** Never put work code, internal URLs, or sensitive data here. |
 {{- if and $isWork (eq .chezmoi.os "linux") }}
 | DevCloud workspace map | `/data/workspace/AGENTS.md` | Local repo routing. |
 {{- end }}
+
+### Git repositories
+
+1. When a task needs a repo, check `~/.agents/host.md` and the recommended path.
+   Reuse a checkout if its remote host and repo path match (SSH or HTTPS).
+2. If missing, clone the listed remote to the recommended path once per machine.
+   If the path is occupied, preserve its contents and report the conflict.
+3. Read the checkout's `AGENTS.md` and `README.md` if present.
+
+| Need | Git remote | Recommended path |
+| --- | --- | --- |
+| Compute Farm, Modal scheduling, batch game simulations and RL rollouts | `https://github.com/inkfin/compute-farm.git` | `~/dev/Code/compute-farm` |
+{{- if $isWork }}
+| Work memory & task hub | `git@git.woa.com:finkzhang/WorkNotes.git` | `~/WorkNotes` |
+{{- else }}
+| Personal memory & logs | `git@github.com:inkfin/WorkNotes.git` | `~/WorkNotes` |
+{{- end }}
+| Learning notes | `git@github.com:inkfin/Notes.git` | `~/Notes` |
+
+**Learning notes are for study only.** Never put work code, internal URLs, or sensitive data there.
 
 Repo-local `AGENTS.md` / `CLAUDE.md` and skills override this file.
 
