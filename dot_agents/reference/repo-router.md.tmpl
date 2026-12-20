@@ -1,0 +1,30 @@
+# Repositories
+
+Read [this machine's notes](../host.md) for actual paths. A path listed there
+for a repo takes precedence over its default below.
+
+| Repo | Use | Git remote | Default path |
+| --- | --- | --- | --- |
+| Compute Farm | Modal scheduling, game simulations and RL rollouts | `https://github.com/inkfin/compute-farm.git` | `~/dev/Code/compute-farm` |
+{{- if hasSuffix "work" .profile }}
+| WorkNotes | Work memory and tasks | `git@git.woa.com:finkzhang/WorkNotes.git` | `~/WorkNotes` |
+{{- else }}
+| Personal WorkNotes | Personal memory and logs | `git@github.com:inkfin/WorkNotes.git` | `~/WorkNotes` |
+{{- end }}
+| Notes | Study only | `git@github.com:inkfin/Notes.git` | `~/Notes` |
+
+## 我的项目
+
+| Repo | Use | Git remote | Local path |
+| --- | --- | --- | --- |
+| AI Writing Editor | AI 辅助中文写作、拼音转换与选区修订 | `git@github.com:inkfin/ai-writing-editor.git` | `~/dev/Code/ai-writing-editor` |
+
+On first use, reuse the checkout if its remote host and repo path match
+(SSH or HTTPS). If missing, clone there. Preserve and report any conflicting
+files. Read the repo's `AGENTS.md` and `README.md` if present.
+
+Never put work code, internal URLs or sensitive data in Notes.
+{{- if and (hasSuffix "work" .profile) (eq .chezmoi.os "linux") }}
+
+For DevCloud projects, check `/data/workspace/AGENTS.md`.
+{{- end }}

@@ -53,8 +53,13 @@ orchestrating remote hosts (not the remote Windows hosts themselves).
   not on this disk. Either operate over SSH or dispatch a Windows-local agent
   (`tclaude`, `tcodex`, `cursor-agent`) with an explicit model and a
   self-contained prompt (goal, Windows path, constraints, report destination).
-- For long prompts, scp/write a brief file to the remote machine and have the
-  agent read it — avoids quoting hell through SSH.
+- For long prompts, prefer `remote dispatch <host> --prompt-file <local-file> [--cwd <dir>] [--model <id>] [--report <local-out>] [--detach]`:
+  it verifies the WSL Windows token automatically, stages `prompt.txt` and a
+  `run.ps1` wrapper on Windows `%TEMP%`, avoids SSH/PowerShell quoting bugs,
+  and supports `setsid` detachment for long builds.
+- For `remote get`, never pass unquoted `~/...` (the local shell expands `~` to
+  the caller's home) or quoted `'~/...'` (neither `cat` nor `scp` expands it).
+  Use a home-relative path without `~/` (e.g. `remote get win-build-wsl .agents/host.md`).
 
 ## Reporting
 

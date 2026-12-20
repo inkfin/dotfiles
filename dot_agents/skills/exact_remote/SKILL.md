@@ -16,6 +16,30 @@ Local file and shell tools operate on this machine. Use the `remote` CLI
 (`~/.local/scripts/remote`) or SSH/SCP for Unix and WSL hosts. Use native
 Windows SSH for explicit administration. Do the remote work yourself.
 
+## Execution mode routing (DevCloud controller + puppet hosts)
+
+Pick the cheapest, lowest-friction mode for the task shape instead of defaulting
+to hand-typed SSH loops:
+
+| Mode | When to use | How |
+|---|---|---|
+| **1. Direct `remote run/get/put`** | Lightweight commands, cross-host state/file diffs, running an already-working script, fetching artifacts. **Hard stop:** if a single host enters **>2 edit → compile → read-log cycles**, stop hand-typing SSH glue and switch to Mode 2 or Mode 3. | `remote run` / `get` / `put` |
+| **2. Controller + Puppet (`remote dispatch`)** | DevCloud stays the brain (design, cross-host comparison, final acceptance) while the target host's local agent does native file edits, spec-driven coding, batch patching/hashing, builds, test runs, and log triage. | `remote dispatch <host> --prompt-file ... --cwd ...` |
+| **3. Direct on-host session** | Open-ended, deep single-host cross-stack debugging (engine internals + Windows graphics/session + local Docker stack) where root cause is unknown and compile cycles are 10+ min. Recommend moving the main session onto that host instead of burning blind remote retries. | User runs main agent directly on target host |
+
+### Dispatch contract (anti-false-green guardrails)
+
+When dispatching a puppet agent (`tclaude`, `tcodex`, `cursor-agent`), always
+write a self-contained brief file and pass it via `remote dispatch`:
+
+1. **Choose the model by task difficulty** (explicit `--model` required):
+   - `claude-hy4flash[1m]` (default, **free internally**): clear spec, mechanical edits, patch/hash generation, build + test execution, log collection.
+   - `claude-hy4[1m]`: independent local debugging of non-trivial C#/C++/build errors on `win-build`.
+   - `cursor-grok-4.7` (`cursor-agent`, paid quota): workstation client/GPU tasks or when `tclaude` is insufficient.
+2. **State hard prohibitions explicitly**: e.g. pristine SVN trunks (`D:\Kihan\trunk\KiHan`) that must never be modified, files not to delete.
+3. **Require objective verification evidence, never a bare "success"**: tell the puppet to run concrete checks and include **raw command output** in its report (e.g. `ffprobe` + `blackdetect` for video, `svn status` for cleanliness, exact log lines for runtime markers). Exit code `0` alone is not proof (a black-screen MP4 still exits `0`).
+4. **Add a stop-loss rule**: if 1 compile/run cycle does not resolve an unexpected error, **stop immediately** and return raw logs/diagnostics instead of looping blind guesses through 15-minute builds.
+
 ## Operating rules (user directive, 2026-12-02)
 
 1. **No large files through SSH forwarding/pipes.** Never pipe file contents
@@ -25,29 +49,32 @@ Windows SSH for explicit administration. Do the remote work yourself.
 2. **No long trial-and-error over SSH.** Do not iterate a dozen PowerShell
    one-liners over an SSH session to debug a machine-local problem (service
    config, SSH/SFTP, stdout pollution, profiles). Instead either:
-   - **write a script** to the remote machine and run it once (base64 write
-     via `EncodedCommand` is fine), or
-   - **dispatch the machine-local agent** (precedence matters, see
-     "Agent precedence" below): **tclaude** first, **grok / cursor-agent**
-     second, **tcodex** last. Always set the model explicitly (see below).
-     For long prompts, write the prompt to a file on that machine and pass
-     `tclaude -p (Get-Content prompt.txt -Raw)`.
+   - **write a script** to the remote machine and run it once, or
+   - **dispatch the machine-local agent** via `remote dispatch` (precedence:
+     **tclaude** → **grok / cursor-agent** → **tcodex**). Always pass an
+     explicit model; bare `hy4-flash` is rejected by the CLI.
 
 ### Agent precedence & model / cost rules
 
 | Priority | Agent | Where | Model |
 |---|---|---|---|
-| 1 | **tclaude** | build machine (`win-build-*`) | `claude-hy4flash[1m]` (spoken "hy4-flash", **free internally**) for routine work; `claude-hy4[1m]` for harder work |
-| 2 | **grok / cursor-agent** | workstation (`win-workstation-*`) | `cursor-grok-4.7` (slightly smarter; **paid, quota available** — use when tclaude's free tier is not enough or on the client/GPU side) |
-| 3 | **tcodex** | build machine | `hy4-flash` equivalent (`claude-hy4flash[1m]`) — last resort |
+| 1 | **tclaude** | build machine (`win-build-*`) | `claude-hy4flash[1m]` (**free internally**) for spec-driven/mechanical work; `claude-hy4[1m]` for harder local debugging |
+| 2 | **grok / cursor-agent** | workstation (`win-workstation-*`) | `cursor-grok-4.7` (**paid, quota available** — client/GPU side or when `tclaude` is not enough) |
+| 3 | **tcodex** | build machine | `claude-hy4flash[1m]` — last resort |
 
-- tclaude/tcodex **can use the internal free `hy4-flash`**; grok **cannot** —
-  grok uses its own paid models (we have a quota). Prefer the free tier first.
-- Hard task on the build machine → `tclaude --model 'claude-hy4[1m]'`.
-- Mechanical / known-repro work → `tclaude --model 'claude-hy4flash[1m]'`.
-- Example: `tclaude -p --model 'claude-hy4flash[1m]' '<prompt>'`.
-- When dispatching, state the model explicitly in the command — bare
-  `hy4-flash` is rejected by the CLI.
+- Prefer `remote dispatch` over hand-rolling SSH quoting:
+  ```bash
+  # Synchronous dispatch (auto-verifies WSL Windows token, stages prompt + run.ps1, saves report)
+  remote dispatch win-build-wsl --cwd 'D:\Kihan\tmp\smoke-project' \
+    --prompt-file /tmp/task.md --report /tmp/task-report.md
+
+  # Harder debugging with stronger model
+  remote dispatch win-build-wsl --model 'claude-hy4[1m]' --cwd 'D:\Kihan' \
+    --prompt-file /tmp/debug.md
+
+  # Long build/test task: launch detached (setsid), then watch LOG_PATH + DONE_FILE via Monitor
+  remote dispatch win-build-wsl --detach --cwd 'D:\Kihan' --prompt-file /tmp/build.md
+  ```
 3. **SVN/Git checkouts run on the target machine**, never by copying through
    this Linux box. Fresh `svn checkout` / `git clone` from the target's own
    shell is the default; for huge working copies prefer copying from another
@@ -184,9 +211,10 @@ are OpenSSH targets; prefer aliases from `~/.ssh/config`.
 ```bash
 remote run <host> -- <cmd...>
 remote run <host> --cwd <dir> -- <cmd...>
-remote get <host> <remote-path>                 # stdout
+remote get <host> <remote-path>                 # stdout (use relative .agents/host.md, not ~/)
 remote get <host> <remote-path> -o <local-path>
 remote put <host> <local-path> <remote-path>
+remote dispatch <host> --prompt-file <file> [--cwd <dir>] [--agent tclaude|tcodex|cursor-agent] [--model <id>] [--report <local-file>] [--detach]
 ```
 
 Examples:
@@ -195,8 +223,9 @@ Examples:
 remote run build-machine -- journalctl -u myapp -n 200 --no-pager
 remote run build-machine --cwd /srv/app -- ls -lt
 remote get build-machine /var/log/app/error.log
-remote get build-machine ~/notes.md -o /tmp/notes.md
+remote get build-machine .agents/host.md -o /tmp/host.md
 remote put build-machine ./fix.sh /tmp/fix.sh
+remote dispatch win-build-wsl --cwd 'D:\Kihan\tmp' --prompt-file /tmp/task.md --report /tmp/report.md
 ```
 
 `run` executes under remote `bash -lc` so login `PATH` matches an interactive

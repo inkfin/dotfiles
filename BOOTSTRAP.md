@@ -63,6 +63,11 @@
 
 ## 7. Post-Install Machine Steps
 
-1. Fill in `~/.agents/host.md` with local workspace paths, gateways, and host quirks.
-2. Clone a single global copy of `~/WorkNotes` and `~/Notes` per `~/.agents/AGENTS.md` (do not duplicate per workspace).
+1. For a nonstandard checkout, add a line like `- Notes: ~/Documents/Notes` to
+   `~/.agents/host.md`. This local file also holds gateways and machine quirks.
+   If upgrading from the old table, copy any nonempty **Actual path** values
+   there before applying the update.
+2. Register shared repos in `dot_agents/reference/repo-router.md.tmpl`. Each
+   harness reads the same short index from `dot_agents/AGENTS.md`. Agents read
+   the registry and local notes on demand.
 3. On Windows WSL: run `dot_local/scripts/executable_setup-wsl-ssh.ps1` / `executable_start-wsl-sshd.sh` per `dot_agents/skills/exact_remote/references/wsl-ssh.md`.
