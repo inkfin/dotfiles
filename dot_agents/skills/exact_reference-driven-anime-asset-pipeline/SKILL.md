@@ -24,6 +24,12 @@ Use this skill to coordinate a reference-driven anime character asset from visua
 - Treat chest and body proportions as a silhouette problem. Do not apply blind body-slider multipliers when they can break garment continuity or expose gaps.
 - Keep segmented-model experiments outside the main scene until duplicate bodies, seams, and attachment transforms have passed review.
 
+## Skill ownership
+
+- This routing skill, `3d-modeling`, and `blender-image-to-3d` are managed in the chezmoi global source and deployed under `~/.agents/skills`.
+- `tripo-studio-mcp` is managed by the Codex Tripo MCP or plugin installation under `~/.codex/skills`. Read the installed version before using it, and do not copy or edit it through the chezmoi skill tree.
+- The two trees are complementary. The routing skill decides when Tripo is appropriate, while `tripo-studio-mcp` provides the Tripo-specific tool instructions and schemas.
+
 ## Evidence and review
 
 - Produce fixed-angle 2D evidence and a full turntable. Include rear-oblique angles and the pitch extremes that can reveal neck, collar, footwear, or garment failures.
