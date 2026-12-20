@@ -1,11 +1,11 @@
 ---
 name: 3d-modeling
 description: >-
-  Headless 3D modeling, CAD, and mesh generation (GLB, STL, OBJ, 3MF, STEP,
-  PNG previews, SVG blueprints). Defaults to the lightweight native `sculta`
-  CLI for fast low-memory modeling; uses headless Blender when Blender is
-  already installed, required by the project/user, or needed for tasks beyond
-  Sculta's scope.
+  Use for headless procedural 3D modeling, hard-surface or small props, and
+  mesh or export audits such as normals, non-manifold checks, and GLB output.
+  Use headless Blender when the project requires it or the task exceeds Sculta.
+  Do not use as the default full-body anime character generator when a
+  reference-driven Tripo or Blender image-to-3D workflow is the better route.
 ---
 
 # 3D Modeling (Headless)
