@@ -1,6 +1,6 @@
 ---
 name: blender-image-to-3d
-description: Build or refine 3D game assets from reference images in Blender, including silhouette checks, rigging, baking and verified GLB or FBX export. For shared projects missing a local copy, use project-skills to offer setup.
+description: Use for locally editable 3D game assets built or refined from reference images in Blender, especially when controlled topology, materials, rigging, animation, or verified GLB or FBX export matters. Do not use for a quick Tripo-only generation or an isolated mesh audit.
 license: MIT
 ---
 

@@ -7,23 +7,31 @@ for a repo takes precedence over its default below.
 | --- | --- | --- | --- |
 | Compute Farm | Modal scheduling, game simulations and RL rollouts | `https://github.com/inkfin/compute-farm.git` | `~/dev/Code/compute-farm` |
 {{- if hasSuffix "work" .profile }}
-| WorkNotes | Work memory and tasks | `git@git.woa.com:finkzhang/WorkNotes.git` | `~/WorkNotes` |
+| WorkNotes | Work memory and tasks | `git@git.woa.com:finkzhang/WorkNotes.git` | `~/Documents/WorkNotes` |
 {{- else }}
-| Personal WorkNotes | Personal memory and logs | `git@github.com:inkfin/WorkNotes.git` | `~/WorkNotes` |
+| Personal WorkNotes | Personal memory and logs | `git@github.com:inkfin/WorkNotes.git` | `~/Documents/WorkNotes` |
 {{- end }}
-| Notes | Study only | `git@github.com:inkfin/Notes.git` | `~/Notes` |
+| Notes | Study only | `git@github.com:inkfin/Notes.git` | `~/Documents/Notes` |
 
 ## 我的项目
 
 | Repo | Use | Git remote | Local path |
 | --- | --- | --- | --- |
 | AI Writing Editor | AI 辅助中文写作、拼音转换与选区修订 | `git@github.com:inkfin/ai-writing-editor.git` | `~/dev/Code/ai-writing-editor` |
+| STAT501 | Statistics coursework and notes | `git@github.com:inkfin/STAT501.git` | `~/Documents/STAT501` |
+| LaTeX Templates | Reusable LaTeX templates | `git@github.com:inkfin/latex-templates.git` | `~/Documents/LaTex Templates` |
+| Live3D | Personal Godot/Live3D project | `git@github.com:inkfin/Live3D.git` | `~/GodotProjects/Live3D` |
+| ManustiaDemo | Local Godot character reconstruction project | local-only | `~/GodotProjects/ManustiaDemo` |
 
 On first use, reuse the checkout if its remote host and repo path match
 (SSH or HTTPS). If missing, clone there. Preserve and report any conflicting
 files. Read the repo's `AGENTS.md` and `README.md` if present.
 
 Never put work code, internal URLs or sensitive data in Notes.
+
+Use the path recorded in `host.md` as the canonical checkout on the current
+machine. Treat other clones of the same remote as mirrors until their commits
+and uncommitted changes have been reconciled explicitly.
 {{- if and (hasSuffix "work" .profile) (eq .chezmoi.os "linux") }}
 
 For DevCloud projects, check `/data/workspace/AGENTS.md`.
