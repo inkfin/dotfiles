@@ -2,8 +2,8 @@
 
 ## Checkout paths
 
-List repos unique to this machine and overrides of the [shared defaults](reference/repo-router.md).
-Use one line per checkout, e.g. `- Notes: ~/Documents/Notes`.
+Record verified checkouts, including [shared defaults](reference/repo-router.md).
+Keep one line per repository and update it when the path changes.
 
 ## Gateways and services
 

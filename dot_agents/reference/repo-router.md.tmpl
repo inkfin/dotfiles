@@ -7,15 +7,14 @@ for a repo takes precedence over its default below.
 | --- | --- | --- | --- |
 | Compute Farm | Modal scheduling, game simulations and RL rollouts | `https://github.com/inkfin/compute-farm.git` | `~/dev/Code/compute-farm` |
 {{- if hasSuffix "work" .profile }}
-| WorkNotes | Work memory and tasks | `git@git.woa.com:finkzhang/WorkNotes.git` | `~/Documents/WorkNotes` |
-{{- else }}
-| Personal WorkNotes | Personal memory and logs | `git@github.com:inkfin/WorkNotes.git` | `~/Documents/WorkNotes` |
+| WorkNotes | 工作库、工作记录、任务和周报 | `git@git.woa.com:finkzhang/WorkNotes.git` | `~/LocalDocuments/WorkNotes` |
 {{- end }}
-| Notes | Study only | `git@github.com:inkfin/Notes.git` | `~/Documents/Notes` |
+| Personal WorkNotes | Personal memory and logs | `git@github.com:inkfin/WorkNotes.git` | `~/Documents/WorkNotes` |
+| Notes | 我的知识库、学习笔记、长期技术参考 | `git@github.com:inkfin/Notes.git` | `~/Documents/Notes` |
 
 ## 我的项目
 
-| Repo | Use | Git remote | Local path |
+| Repo | Use | Git remote | Default path |
 | --- | --- | --- | --- |
 | AI Writing Editor | AI 辅助中文写作、拼音转换与选区修订 | `git@github.com:inkfin/ai-writing-editor.git` | `~/dev/Code/ai-writing-editor` |
 | STAT501 | Statistics coursework and notes | `git@github.com:inkfin/STAT501.git` | `~/Documents/STAT501` |
@@ -23,15 +22,30 @@ for a repo takes precedence over its default below.
 | Live3D | Personal Godot/Live3D project | `git@github.com:inkfin/Live3D.git` | `~/GodotProjects/Live3D` |
 | ManustiaDemo | Local Godot character reconstruction project | local-only | `~/GodotProjects/ManustiaDemo` |
 
-On first use, reuse the checkout if its remote host and repo path match
-(SSH or HTTPS). If missing, clone there. Preserve and report any conflicting
-files. Read the repo's `AGENTS.md` and `README.md` if present.
+## Resolve a checkout on the target machine
 
-Never put work code, internal URLs or sensitive data in Notes.
+Unless the user names another destination, “知识库” means Notes, including on
+work machines. Keep company code, internal links and sensitive data out of it.
+“工作库” means the company repo. If unavailable, report it. Bare “WorkNotes”
+uses the company repo on work profiles and Personal WorkNotes on personal
+profiles. Never use Personal WorkNotes for company material.
 
-Use the path recorded in `host.md` as the canonical checkout on the current
-machine. Treat other clones of the same remote as mirrors until their commits
-and uncommitted changes have been reconciled explicitly.
+1. On each request, check the recorded path, then the default. Verify the Git
+   root and remote host plus owner/repo (SSH and HTTPS are equivalent).
+   A directory name alone is insufficient. Read local AGENTS.md and README.md.
+2. If missing or mismatched, look for matching checkouts in local workspace
+   roots before cloning. Prefer the verified recorded path. Keep other copies
+   separate. If multiple candidates remain ambiguous, ask which to use.
+3. If absent, clone the registered remote into the free default path and
+   verify it. Preserve conflicting files and remotes. Never clone local-only
+   projects or substitute another repo when access fails.
+4. After finding, cloning or moving a checkout, upsert its verified path under
+   the exact registry name in ~/.agents/host.md, even for default locations.
+   Keep one entry per repo. Never put machine-specific overrides in this table.
+5. For notebooks, check status and fetch upstream before editing. Only
+   fast-forward clean tracking branches. Preserve local changes and
+   report divergence, stale state or access failures.
+
 {{- if and (hasSuffix "work" .profile) (eq .chezmoi.os "linux") }}
 
 For DevCloud projects, check `/data/workspace/AGENTS.md`.

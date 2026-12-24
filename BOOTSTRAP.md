@@ -63,8 +63,9 @@
 
 ## 7. Post-Install Machine Steps
 
-1. For a nonstandard checkout, add a line like `- Notes: ~/Documents/Notes` to
-   `~/.agents/host.md`. This local file also holds gateways and machine quirks.
+1. Record each verified checkout in `~/.agents/host.md`, including defaults.
+   Use the registry name, e.g. `- Notes: ~/Documents/Notes`. This local file
+   also holds gateways and machine quirks.
    If upgrading from the old table, copy any nonempty **Actual path** values
    there before applying the update.
 2. Register shared repos in `dot_agents/reference/repo-router.md.tmpl`. Each
