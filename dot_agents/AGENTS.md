@@ -1,6 +1,6 @@
 # Routing
 
-- Find a project, 知识库 (Notes) or 工作库 (WorkNotes) → `~/.agents/reference/repo-router.md`.
+- Find a project, 知识库 (Notes) or 工作库 (work profiles only) → `~/.agents/reference/repo-router.md`.
 - Configure Tripo MCP → `~/.agents/reference/tripo-studio-mcp.md`.
 - Actual paths, gateways and quirks → the target machine's `~/.agents/host.md`.
 - Dotfiles, skills and setup → `AGENTS.md` and `BOOTSTRAP.md` in `~/.local/share/chezmoi`.

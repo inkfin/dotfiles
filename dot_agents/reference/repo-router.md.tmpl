@@ -9,8 +9,7 @@ for a repo takes precedence over its default below.
 {{- if hasSuffix "work" .profile }}
 | WorkNotes | 工作库、工作记录、任务和周报 | `git@git.woa.com:finkzhang/WorkNotes.git` | `~/LocalDocuments/WorkNotes` |
 {{- end }}
-| Personal WorkNotes | Personal memory and logs | `git@github.com:inkfin/WorkNotes.git` | `~/Documents/WorkNotes` |
-| Notes | 我的知识库、学习笔记、长期技术参考 | `git@github.com:inkfin/Notes.git` | `~/Documents/Notes` |
+| Notes | 个人知识库、学习笔记、个人任务和日志 | `git@github.com:inkfin/Notes.git` | `~/Documents/Notes` |
 
 ## 我的项目
 
@@ -24,11 +23,15 @@ for a repo takes precedence over its default below.
 
 ## Resolve a checkout on the target machine
 
-Unless the user names another destination, “知识库” means Notes, including on
-work machines. Keep company code, internal links and sensitive data out of it.
-“工作库” means the company repo. If unavailable, report it. Bare “WorkNotes”
-uses the company repo on work profiles and Personal WorkNotes on personal
-profiles. Never use Personal WorkNotes for company material.
+“知识库” and personal notes, tasks and journals go to Notes on every profile.
+{{- if hasSuffix "work" .profile }}
+Record all company matters in WorkNotes, including tasks, decisions and
+reports. Split mixed requests by content. Never fall back to Notes.
+{{- else }}
+Notes is the only notebook here. Keep company records on a work machine.
+{{- end }}
+Resolve only the notebook needed for the request. Ignore stale host entries
+for retired notebooks. Keep company material out of personal repositories.
 
 1. On each request, check the recorded path, then the default. Verify the Git
    root and remote host plus owner/repo (SSH and HTTPS are equivalent).

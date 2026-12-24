@@ -24,7 +24,7 @@ The user has asked for a **retrospective**. You are suggesting improvements to t
 
 4. Tag every candidate with its **ownership boundary** (`Project`, `Global (chezmoi)`, or `Host-local (~/.agents/host.md)`) — if ambiguous, mark `CONFIRM` instead of guessing. Present candidates in order of severity with concrete evidence and the proposed target file/action.
 
-5. Ask the user which items to apply now, record in `~/WorkNotes/inbox.md`, or drop.
+5. Ask the user which items to apply now, record in the appropriate notebook’s `inbox.md` via `~/.agents/reference/repo-router.md`, or drop.
 
 ## Reference
 
